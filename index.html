@@ -1676,7 +1676,7 @@ try { db.enablePersistence({ synchronizeTabs: true }).catch(function(e){ try { w
         <div class="brand">Masc<span>otto</span></div>
         <button class="icon-btn" id="editHubBtn" title="Édition" style="width:24px; height:24px; font-size:12px;">✏️</button>
         <button class="icon-btn" id="bibleBtn" title="Bible du jeu" style="width:24px; height:24px; font-size:12px;">📖</button>
-        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v833</span>
+        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v835</span>
       </div>
       <!-- v731 : ⚙️ rejoint la ligne de la marque, à côté de l'heure. -->
       <div style="display:flex; align-items:center; gap:8px;">
@@ -37654,7 +37654,10 @@ function collecterHabitants(){
        en-tête qu'on ajoute un habitant, donc une scène sans PNJ ne pourrait jamais être
        peuplée si elle n'apparaissait pas. */
     const ajouter = (liste, titre, variantId)=>{
-      groupes.push({ titre, sceneId: sc.id, variantId, pnjs: (liste || []).filter(pt=> pt.type === 'pnj') });
+      groupes.push({ titre, sceneId: sc.id, variantId, pnjs: (liste || []).filter(pt=> pt.type === 'pnj'),
+        /* v835 : les personnages rattachés à un RECTANGLE 🧍 de cette pièce (pièces communes) — le bouton
+           ne connaissait que les anciens points PNJ et disait « aucun habitant » à La Coupole */
+        rect: variantId ? [] : toutesLesFiches().filter(f=> f && f.pieceCommune && f.pieceCommune.sceneId === sc.id) });
     };
     ajouter(sc.points, sc.name || 'Scène', null);
     (sc.variants || []).forEach((v, i)=>
@@ -37663,6 +37666,18 @@ function collecterHabitants(){
   return groupes;
 }
 
+/* v835 — toucher un habitant : la liste se ferme, son rectangle est sélectionné et la palette 🎛 s'ouvre
+   sur l'onglet 👤 avec CE personnage dedans (sa taille, son rectangle) : on va au réglage qui existe. */
+function montrerHabitantDansSonRectangle(sceneId, f){
+  document.getElementById('habitantsOverlay').classList.remove('show');
+  if (sceneEditorCurrentSceneId !== sceneId) switchScene(sceneId);
+  const places = (sceneEditorPoints || []).filter(p=> p && p.type === 'emplacement' && !p.pourRobots);
+  const pt = places.find(p=> p.id === f.emplacementPointId) || places[0];
+  if (!pt){ showToast('Cette pièce n\'a aucun rectangle 🧍 : ajoute-en un avec ➕ Point'); return; }
+  apercuFicheId = f.id;
+  const etat = lirePalette(); etat.onglet = 'perso'; etat.replie = false; garderPalette();
+  selectScenePoint(pt.id);
+}
 function renderHabitants(){
   const wrap = document.getElementById('habitantsListe');
   if (!wrap) return;
@@ -37696,7 +37711,19 @@ function renderHabitants(){
 
     wrap.appendChild(enTete);
 
-    if (!g.pnjs.length){
+    /* v835 : une ligne par PERSONNAGE (ses versions réunies) ; la toucher l'ouvre dans son rectangle */
+    const parPerso = {};
+    (g.rect || []).forEach(f=>{ const k = f.dupeGroup || f.id; (parPerso[k] = parPerso[k] || []).push(f); });
+    Object.values(parPerso).sort((a, b)=> String(a[0].name || '').localeCompare(String(b[0].name || ''), 'fr')).forEach(vs=>{
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn-secondary';
+      b.style.cssText = 'display:block; width:100%; text-align:left; margin-bottom:6px; line-height:1.3;';
+      const nomP = (vs[0].emoji || '👤') + ' ' + (vs[0].name || '?') + (vs.some(v=> v.enTravaux) ? ' 🚧' : '');
+      b.innerHTML = '<b>' + htmlEsc(nomP) + '</b><br><span class="meta">' + vs.map(v=> htmlEsc(texteCreneaux(v))).join(' · ') + '</span>';
+      b.addEventListener('click', ()=> montrerHabitantDansSonRectangle(g.sceneId, vs[0]));
+      wrap.appendChild(b);
+    });
+    if (!g.pnjs.length && !(g.rect || []).length){
       const vide = document.createElement('p');
       vide.className = 'meta';
       vide.style.cssText = 'margin:0 0 6px;';
@@ -38463,6 +38490,8 @@ let attentesImagesScene = null;
    (assis à leur place) et au moins une place occupée parmi une liste (le plat sur la table des clients). */
 function decorVisibleSelon(pt, attribution, points){
   const v = pt && pt.visibleSi; if (!v) return true;
+  /* v834 : `heures` — le point n'existe qu'à ces heures (la porte de nuit, les déchets d'après la fête) */
+  if (Array.isArray(v.heures) && v.heures.length && !heureDansCreneaux(v.heures)) return false;
   const occ = attribution || {};
   const noms = new Set(Object.keys(occ).map(id=> occ[id] && occ[id].name).filter(Boolean));
   if ((v.presents || []).some(n=> !noms.has(n))) return false;
@@ -42065,12 +42094,16 @@ function majEmplacementsScene(){
     wrap.appendChild(el);
   });
   cur.attribution = neuf;
-  if (change){   // v816 : les décors sous condition suivent les arrivées et les départs
+  /* v816 : les décors sous condition suivent les arrivées et les départs ; v834 : et l'heure qui passe */
+  let bascule = false;
+  if (change || cur.points.some(pt=> pt && pt.visibleSi && Array.isArray(pt.visibleSi.heures) && pt.visibleSi.heures.length)){
     cur.points.forEach(pt=>{ if (!pt || !pt.visibleSi) return;
       const e = wrap.querySelector('.scene-point[data-ptid="' + pt.id + '"]'); if (!e) return;
-      if (decorVisibleSelon(pt, neuf, cur.points)) delete e.dataset.cache; else e.dataset.cache = '1'; });
-    positionSceneViewPoints();
+      const vu = decorVisibleSelon(pt, neuf, cur.points);
+      if (vu === (e.dataset.cache === '1')) bascule = true;
+      if (vu) delete e.dataset.cache; else e.dataset.cache = '1'; });
   }
+  if (change || bascule) positionSceneViewPoints();
 }
 setInterval(majEmplacementsScene, 15000);
 
@@ -45354,6 +45387,17 @@ async function importEcrireDoc(col, nom, data, typeLabel, journal, forcerAjout){
    Porte / coffre : { lockCommandes:'fourneau', lockMessage:'Le fourneau n\'est pas réglé.', unlockMessage:'Le passage s\'est ouvert' } */
 /* v765 — options d'un point communes aux imports : la flèche « droite » (le miroir de la place
    habituelle, pour une deuxième flèche), un rectangle 🧍 pour les robots */
+/* v834 — un MEUBLE de la bibliothèque posé par l'import (`meuble: "comptoir standard"`, `angle: "gauche"`) :
+   le point va chercher sa fiche, comme quand on le choisit à la main dans l'éditeur de scène. */
+function meublePointImport(pt, base, journal, ou){
+  if (!pt.meuble || base.type !== 'decor') return;
+  const f = (items || []).find(i=> i && i.type === 'mobilier' && cleNom(i.name) === cleNom(pt.meuble));
+  if (!f){ if (journal) journal.push('⚠️ ' + (ou || '') + ' : meuble « ' + pt.meuble + ' » absent de la bibliothèque'); return; }
+  base.ficheId = f.id; base.ficheAngle = pt.angle || 'face'; base.hideIcon = false;
+  if (pt.etirer !== false) base.etirer = true;
+  if (pt.pied) base.pied = true;
+  if (pt.coins && typeof pt.coins === 'object') base.coins = JSON.parse(JSON.stringify(pt.coins));
+}
 function optionsPointImport(pt, base){
   if (pt.arche && base.type === 'sortie'){   // v797 : arche ouverte
     base.arche = true; base.hideIcon = true;
@@ -45585,6 +45629,10 @@ async function importerMiseAJour(sc){
         if (pt.invisible || pt.hideIcon || base.type === 'emplacement') base.hideIcon = true;
         if (pt.nom) base.label = String(pt.nom);
         if (pt.rotation) base.rotation = pt.rotation;
+        if (pt.flipped || pt.miroir) base.flipped = true;   // v834
+        if (pt.visibleSi && typeof pt.visibleSi === 'object') base.visibleSi = { presents: (pt.visibleSi.presents || []).map(String), unOccupe: (pt.visibleSi.unOccupe || []).map(String), heures: Array.isArray(pt.visibleSi.heures) ? normaliserCreneaux({ timeRanges: pt.visibleSi.heures, startTime: '', endTime: '' }) : [] };
+        meublePointImport(pt, base, journal, '« ' + ns.name + ' »');   // v834
+        if (pt.pourRobots) base.pourRobots = true;
         optionsPointImport(pt, base);   // v765
         return base;
       });
@@ -45769,7 +45817,18 @@ async function importerMiseAJour(sc){
           if (label) np.label = label;
           if (type === 'emplacement') np.hideIcon = true;
           if (pt.pied) np.pied = true;
-          if (pt.visibleSi && typeof pt.visibleSi === 'object') np.visibleSi = { presents: (pt.visibleSi.presents || []).map(String), unOccupe: (pt.visibleSi.unOccupe || []).map(String) };
+          if (pt.visibleSi && typeof pt.visibleSi === 'object'){
+            np.visibleSi = { presents: (pt.visibleSi.presents || []).map(String), unOccupe: (pt.visibleSi.unOccupe || []).map(String) };
+            if (Array.isArray(pt.visibleSi.heures)) np.visibleSi.heures = normaliserCreneaux({ timeRanges: pt.visibleSi.heures, startTime: '', endTime: '' });   // v834
+          }
+          /* v834 : une SORTIE ajoutée (vers une pièce de la zone, par son nom) — la porte de nuit */
+          if (type === 'sortie' || type === 'sortie_zone'){
+            if (type === 'sortie') np.lockType = 'none';
+            if (pt.scene){ const c = scenes.find(x=> x && String(x.name || '').trim().toLowerCase() === String(pt.scene).trim().toLowerCase()); np.targetSceneId = c ? c.id : null; if (!c) journal.push('⚠️ « ' + scn.name + ' » : sortie vers « ' + pt.scene + ' » — pièce introuvable'); }
+            if (pt.fleche === true) poserFlecheALaPlaceHabituelle(np);
+            if (pt.invisible || pt.hideIcon) np.hideIcon = true;
+          }
+          meublePointImport(pt, np, journal, '« ' + scn.name + ' »');   // v834
           if (pt.objetImage){
             const it = (items || []).find(x=> x && cleNom(x.name) === cleNom(pt.objetImage));
             if (!it) journal.push('⚠️ « ' + scn.name + ' » : objet « ' + pt.objetImage + ' » introuvable pour « ' + label + ' »');
@@ -45845,7 +45904,9 @@ async function importerMiseAJour(sc){
       continue;
     }
     const nv = p.nouvelleVersion;
-    const srcs = parPose(p.name, (nv.depuis || {}).pose);
+    let srcs = parPose(p.name, (nv.depuis || {}).pose);
+    /* v834 : des versions JUMELLES (même pose, autres jours : Dex en semaine et le dimanche) — n'importe laquelle sert de source */
+    if (srcs.length > 1 && srcs.every(v=> cleNom(v.pose) === cleNom(srcs[0].pose))) srcs = srcs.slice().sort((a, b)=> (a.createdAt || 0) - (b.createdAt || 0)).slice(0, 1);
     if (srcs.length !== 1){ journal.push('⚠️ ' + qui + ' : version source introuvable (pose « ' + ((nv.depuis || {}).pose || '?') + ' », ' + srcs.length + ' trouvée(s)) — nouvelle version non créée'); continue; }
     const src = srcs[0];
     let creneaux = Array.isArray(p.timeRanges) ? p.timeRanges : null;
@@ -45864,6 +45925,9 @@ async function importerMiseAJour(sc){
     });
     if (typeof p.apparence === 'string') data.apparence = p.apparence;
     if (Array.isArray(p.phrasesPassage)) data.phrasesPassage = p.phrasesPassage.map(String);   // v816
+    /* v834 : une version qui ne vend rien (Dex la nuit tient les paris, pas l'armurerie) et sa propre phrase d'accueil */
+    if (p.sansBoutique){ data.shopItems = []; data.vendVaisseaux = false; }
+    if (typeof p.shopPhrase === 'string'){ data.shopPhrase = p.shopPhrase; data.concessionPhrase = ''; }
     if (Array.isArray(p.daysOfWeek)) data.daysOfWeek = p.daysOfWeek.map(n=> parseInt(n, 10)).filter(n=> n >= 0 && n <= 6);
     /* v816 — `dans: { zone, scene }` : la nouvelle version se tient AILLEURS que la source (Mado et son père
        qui déjeunent chez Taro, à La Coupole) */
