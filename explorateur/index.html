@@ -10,8 +10,7 @@
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   #jeu { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; }
-  #ecran { position:relative; margin-top:max(10px, env(safe-area-inset-top)); line-height:0; border-radius:6px; overflow:hidden;
-    box-shadow:0 0 0 3px #0d1017, 0 8px 24px rgba(0,0,0,.5); }
+  #ecran { position:relative; margin-top:env(safe-area-inset-top); line-height:0; overflow:hidden; box-shadow:0 4px 18px rgba(0,0,0,.5); }
   canvas { image-rendering: pixelated; image-rendering: crisp-edges; display:block; }
   #bulle { position:absolute; left:4%; right:4%; bottom:4%; display:none; background:#fbfbf7; color:#1d2433;
     border:4px solid #3a63b8; border-radius:10px; box-shadow:inset 0 0 0 3px #fbfbf7, inset 0 0 0 5px #9fb4e6;
@@ -61,7 +60,7 @@
    avec glissement doux, caméra centrée, hautes herbes, rencontres, panneaux, un habitant.
    ===================================================================================== */
 const T = 16, VUE_L = 15, VUE_H = 11;            // 240 × 176 pixels, comme une console portable
-const LARG = VUE_L * T, HAUT = VUE_H * T;
+let LARG = VUE_L * T, HAUT = VUE_H * T;      // recalculés pour remplir l'écran (voir ajuster)
 const DUREE_MARCHE = 260, DUREE_COURSE = 130;    // ms pour franchir une case
 const DELAI_PIVOT = 90;                           // un appui plus court = on se tourne sans avancer
 
@@ -307,23 +306,36 @@ const DIRS = { haut:[0,-1], bas:[0,1], gauche:[-1,0], droite:[1,0] };
 const entree = { dir:null, depuis:0, a:false, b:false, aAppui:false };
 function poserDir(d){ if (d !== entree.dir){ entree.dir = d; entree.depuis = performance.now(); } }
 (function tactile(){
-  const croix = document.getElementById('croix'), cases = { haut:croix.querySelector('.h'), bas:croix.querySelector('.bas'), gauche:croix.querySelector('.g'), droite:croix.querySelector('.d') };
-  let doigt = null;
+  /* Tous les doigts sont lus ENSEMBLE à chaque mouvement : la croix et B (ou A) se tiennent en même
+     temps, et un doigt peut glisser d'une direction à l'autre sans se relever. */
+  const croix = document.getElementById('croix'), bA = document.getElementById('boutonA'), bB = document.getElementById('boutonB');
+  const cases = { haut:croix.querySelector('.h'), bas:croix.querySelector('.bas'), gauche:croix.querySelector('.g'), droite:croix.querySelector('.d') };
+  const dans = (r, x, y, marge)=> x >= r.left - marge && x <= r.right + marge && y >= r.top - marge && y <= r.bottom + marge;
+  let aAvant = false;
   const lire = (e)=>{
-    const r = croix.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-    if (Math.hypot(dx, dy) < r.width * 0.12){ poserDir(null); } else poserDir(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'droite' : 'gauche') : (dy > 0 ? 'bas' : 'haut'));
-    Object.entries(cases).forEach(([k, el])=> el.classList.toggle('on', entree.dir === k));
+    e.preventDefault();
+    const rc = croix.getBoundingClientRect(), ra = bA.getBoundingClientRect(), rb = bB.getBoundingClientRect();
+    let dir = null, a = false, b = false;
+    for (const t of e.touches){
+      const x = t.clientX, y = t.clientY;
+      if (dans(rc, x, y, 30)){
+        const dx = x - (rc.left + rc.width / 2), dy = y - (rc.top + rc.height / 2);
+        if (Math.hypot(dx, dy) >= rc.width * 0.12) dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'droite' : 'gauche') : (dy > 0 ? 'bas' : 'haut');
+      } else if (dans(ra, x, y, 14)) a = true;
+      else if (dans(rb, x, y, 14)) b = true;
+    }
+    poserDir(dir);
+    if (a && !aAvant) entree.aAppui = true;
+    aAvant = a; entree.a = a; entree.b = b;
+    Object.entries(cases).forEach(([k, el])=> el.classList.toggle('on', dir === k));
+    bA.classList.toggle('on', a); bB.classList.toggle('on', b);
   };
-  croix.addEventListener('pointerdown', (e)=>{ doigt = e.pointerId; croix.setPointerCapture(e.pointerId); lire(e); e.preventDefault(); });
-  croix.addEventListener('pointermove', (e)=>{ if (e.pointerId === doigt) lire(e); });
-  const fin = (e)=>{ if (e.pointerId !== doigt) return; doigt = null; poserDir(null); Object.values(cases).forEach(el=> el.classList.remove('on')); };
-  croix.addEventListener('pointerup', fin); croix.addEventListener('pointercancel', fin);
-  const bouton = (id, cle)=>{ const el = document.getElementById(id);
-    el.addEventListener('pointerdown', (e)=>{ el.setPointerCapture(e.pointerId); entree[cle] = true; if (cle === 'a') entree.aAppui = true; el.classList.add('on'); e.preventDefault(); });
-    const lacher = ()=>{ entree[cle] = false; el.classList.remove('on'); };
-    el.addEventListener('pointerup', lacher); el.addEventListener('pointercancel', lacher);
-  };
-  bouton('boutonA', 'a'); bouton('boutonB', 'b');
+  const zone = document.getElementById('commandes');
+  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(ev=> zone.addEventListener(ev, lire, { passive:false }));
+  /* à la souris (ordinateur), un seul clic à la fois suffit */
+  const souris = (el, cle)=>{ el.addEventListener('mousedown', ()=>{ entree[cle] = true; if (cle === 'a') entree.aAppui = true; });
+    addEventListener('mouseup', ()=>{ entree[cle] = false; }); };
+  souris(bA, 'a'); souris(bB, 'b');
 })();
 const TOUCHES = { ArrowUp:'haut', ArrowDown:'bas', ArrowLeft:'gauche', ArrowRight:'droite', z:'haut', s:'bas', q:'gauche', d:'droite' };
 const tenues = new Set();
@@ -455,7 +467,7 @@ function dessiner(temps){
   const pj = positionPixel(joueur);
   const camX = Math.round(pj.x + T / 2 - LARG / 2), camY = Math.round(pj.y + T / 2 - HAUT / 2);
   const x0 = Math.floor(camX / T), y0 = Math.floor(camY / T);
-  for (let y = y0; y <= y0 + VUE_H + 1; y++) for (let x = x0; x <= x0 + VUE_L + 1; x++){
+  for (let y = y0; y <= y0 + Math.ceil(HAUT / T) + 1; y++) for (let x = x0; x <= x0 + Math.ceil(LARG / T) + 1; x++){
     let img = imageSol(tuile(x, y), x, y, temps);
     const agite = herbeAgitee.get(x + ',' + y);
     if (tuile(x, y) === '"' && agite && temps - agite < 300) img = TUILES.haute1;
@@ -480,9 +492,13 @@ function dessiner(temps){
 
 /* ---------- Mise à l'échelle : pixels entiers, nets ---------- */
 function ajuster(){
+  /* toute la largeur du téléphone et la moitié de sa hauteur ; chaque pixel du jeu fait un nombre
+     ENTIER de pixels de l'écran (k), pour rester net. Environ 15 cases de large, comme sur console. */
   const dpr = window.devicePixelRatio || 1;
-  const dispo = Math.min(innerWidth - 16, 640) * dpr, dispoH = innerHeight * 0.58 * dpr;
-  const k = Math.max(1, Math.floor(Math.min(dispo / LARG, dispoH / HAUT)));
+  const devL = Math.round(Math.min(innerWidth, 720) * dpr), devH = Math.round(innerHeight * 0.5 * dpr);
+  const k = Math.max(1, Math.floor(devL / (VUE_L * T)));
+  LARG = Math.floor(devL / k); HAUT = Math.floor(devH / k);
+  cv.width = LARG; cv.height = HAUT; ctx.imageSmoothingEnabled = false;
   cv.style.width = (LARG * k / dpr) + 'px'; cv.style.height = (HAUT * k / dpr) + 'px';
 }
 addEventListener('resize', ajuster);
