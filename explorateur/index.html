@@ -46,14 +46,12 @@
   #nomZone { position:absolute; left:3%; top:3%; padding:6px 14px; font-size:clamp(14px, 4vw, 19px); display:none; }
   #fps { position:absolute; left:4px; top:4px; font:11px/1 monospace; color:#fff; background:rgba(0,0,0,.45); padding:2px 4px; border-radius:3px; display:none; }
   #commandes { flex:1; width:100%; max-width:520px; position:relative; }
-  .croix { position:absolute; left:6%; top:54%; transform:translateY(-50%); width:44vw; height:44vw; max-width:200px; max-height:200px; pointer-events:none; }
-  .croix .b { position:absolute; background:#2c3242; box-shadow:inset 0 -4px 0 rgba(0,0,0,.35), 0 2px 0 #0d1017; }
-  .croix .h { left:33.3%; top:0; width:33.4%; height:36%; border-radius:8px 8px 0 0; }
-  .croix .bas { left:33.3%; bottom:0; width:33.4%; height:36%; border-radius:0 0 8px 8px; }
-  .croix .g { top:33.3%; left:0; height:33.4%; width:36%; border-radius:8px 0 0 8px; }
-  .croix .d { top:33.3%; right:0; height:33.4%; width:36%; border-radius:0 8px 8px 0; }
-  .croix .c { left:32%; top:32%; width:36%; height:36%; border-radius:4px; box-shadow:none; }
-  .croix .b.on { background:#4a5470; }
+  /* joystick : un socle rond fixe ; le bouton suit le pouce à l'intérieur */
+  .joy { position:absolute; left:6%; top:54%; transform:translateY(-50%); width:44vw; height:44vw; max-width:200px; max-height:200px;
+    border-radius:50%; background:#232838; box-shadow:inset 0 4px 10px rgba(0,0,0,.45), 0 2px 0 #0d1017; pointer-events:none; }
+  .joy .bouton { position:absolute; left:30%; top:30%; width:40%; height:40%; border-radius:50%; background:#3a4258;
+    box-shadow:inset 0 -4px 0 rgba(0,0,0,.35), 0 3px 6px rgba(0,0,0,.4); }
+  .joy.on .bouton { background:#55607e; }
   .boutons { position:absolute; right:6%; top:54%; transform:translateY(-50%) rotate(-25deg); width:40vw; max-width:180px; height:24vw; max-height:110px; pointer-events:none; }
   .rond { position:absolute; width:17vw; height:17vw; max-width:76px; max-height:76px; border-radius:50%; background:#c2304a;
     box-shadow:inset 0 -5px 0 rgba(0,0,0,.3), 0 3px 0 #0d1017; color:#fff; font-weight:800; font-size:clamp(16px,5vw,24px);
@@ -81,7 +79,7 @@
   </div>
   <div id="commandes">
     <div id="boutonMenu">MENU</div>
-    <div class="croix" id="croix"><div class="b h"></div><div class="b bas"></div><div class="b g"></div><div class="b d"></div><div class="b c"></div></div>
+    <div class="joy" id="joy"><div class="bouton" id="joyBouton"></div></div>
     <div class="boutons"><div class="rond" id="boutonB">B</div><div class="rond" id="boutonA">A</div></div>
   </div>
 </div>
@@ -672,15 +670,16 @@ function poserDir(d){
 function poserA(v){ if (v && !entree.a) entree.aAppui = true; entree.a = v; }
 function poserB(v){ if (v && !entree.b) entree.bAppui = true; entree.b = v; }
 (function tactile(){
-  /* LA CROIX EST FIXE et toute la moitié gauche sert de zone de joystick : la direction se lit par rapport
-     au centre de la croix, où que soit le pouce. À droite, chaque doigt devient A ou B AU MOMENT OÙ IL SE POSE
-     (le bouton le plus proche) et le reste jusqu'à ce qu'il se lève : un pouce qui tient B ne bascule jamais
-     sur A en bougeant un peu. Tous les doigts sont lus ensemble, à chaque mouvement. */
-  const zoneC = document.getElementById('commandes'), croix = document.getElementById('croix');
+  /* JOYSTICK : toute la moitié gauche. La direction se lit par rapport à l'endroit où le pouce s'est posé
+     (pas par rapport à un dessin fixe) : on glisse un peu, ça part ; on revient un peu dans l'autre sens,
+     ça repart dans l'autre sens, même si le pouce était parti loin (le point de départ suit le pouce).
+     Le socle reste en place ; seul le bouton rond bouge dedans pour montrer la direction.
+     À droite, chaque doigt devient A ou B au moment où il se pose et le reste jusqu'à ce qu'il se lève. */
+  const zoneC = document.getElementById('commandes'), joy = document.getElementById('joy'), bouton = document.getElementById('joyBouton');
   const bA = document.getElementById('boutonA'), bB = document.getElementById('boutonB'), bM = document.getElementById('boutonMenu');
-  const cases = { haut:croix.querySelector('.h'), bas:croix.querySelector('.bas'), gauche:croix.querySelector('.g'), droite:croix.querySelector('.d') };
-  const doigts = new Map();          // identifiant du doigt -> { role:'croix'|'A'|'B'|'menu', dir }
+  const doigts = new Map();          // identifiant du doigt -> { role:'joy'|'A'|'B'|'menu', ox, oy, dir }
   const centre = (el)=>{ const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width]; };
+  const MORT = 7, LAISSE = 26, TOURNE = 14;   // px : zone morte ; au-delà de LAISSE le point de départ suit le pouce ; geste de travers pour tourner
   const lire = (e)=>{
     e.preventDefault();
     if (e.type === 'touchstart'){
@@ -688,32 +687,41 @@ function poserB(v){ if (v && !entree.b) entree.bAppui = true; entree.b = v; }
       for (const t of e.changedTouches){
         if (t.clientX >= rm.left - 12 && t.clientX <= rm.right + 12 && t.clientY >= rm.top - 10 && t.clientY <= rm.bottom + 10){
           doigts.set(t.identifier, { role:'menu' }); entree.menuAppui = true; bM.classList.add('on'); continue; }
-        if (t.clientX < rz.left + rz.width / 2) doigts.set(t.identifier, { role:'croix', dir:null });
-        else doigts.set(t.identifier, { role: Math.hypot(t.clientX - ax, t.clientY - ay) < Math.hypot(t.clientX - bx, t.clientY - by) ? 'A' : 'B' });
+        if (t.clientX < rz.left + rz.width / 2){
+          for (const [id, d] of doigts) if (d.role === 'joy') doigts.delete(id);   // un seul pouce pilote : le dernier posé
+          doigts.set(t.identifier, { role:'joy', ox:t.clientX, oy:t.clientY, dir:null });
+        } else doigts.set(t.identifier, { role: Math.hypot(t.clientX - ax, t.clientY - ay) < Math.hypot(t.clientX - bx, t.clientY - by) ? 'A' : 'B' });
       }
     } else if (e.type === 'touchend' || e.type === 'touchcancel'){
       for (const t of e.changedTouches){ const d = doigts.get(t.identifier); if (d && d.role === 'menu') bM.classList.remove('on'); doigts.delete(t.identifier); }
     }
-    const [cx, cy, cl] = centre(croix);
-    let dir = null, a = false, b = false;
+    let dir = null, a = false, b = false, kx = 0, ky = 0;
     for (const t of e.touches){
       const d = doigts.get(t.identifier); if (!d) continue;
       if (d.role === 'A') a = true;
       else if (d.role === 'B') b = true;
-      else if (d.role === 'croix'){
-        const dx = t.clientX - cx, dy = t.clientY - cy;
-        if (Math.hypot(dx, dy) < cl * 0.1){ d.dir = null; continue; }
-        const ah = Math.abs(dx), av = Math.abs(dy);
-        // on ne change d'axe que si l'autre l'emporte nettement : pas de tremblement près des diagonales
-        let surH = ah > av;
-        if ((d.dir === 'gauche' || d.dir === 'droite') && av < ah * 1.3) surH = true;
-        else if ((d.dir === 'haut' || d.dir === 'bas') && ah < av * 1.3) surH = false;
+      else if (d.role === 'joy'){
+        let dx = t.clientX - d.ox, dy = t.clientY - d.oy;
+        const horiz = d.dir === 'gauche' || d.dir === 'droite', vert = d.dir === 'haut' || d.dir === 'bas';
+        let surH;
+        if (horiz) surH = Math.abs(dy) < TOURNE;          // on tourne dès que le pouce part de travers de TOURNE px
+        else if (vert) surH = Math.abs(dx) >= TOURNE;
+        else if (Math.hypot(dx, dy) >= MORT) surH = Math.abs(dx) > Math.abs(dy);
+        if (surH === undefined){ d.dir = null; continue; }
+        if (surH !== horiz || !d.dir){ if (surH) d.oy = t.clientY; else d.ox = t.clientX; }   // nouvel axe : l'autre repart de zéro
+        if (surH){ dy = t.clientY - d.oy; if (Math.abs(dx) > LAISSE){ d.ox = t.clientX - Math.sign(dx) * LAISSE; dx = Math.sign(dx) * LAISSE; } }
+        else { dx = t.clientX - d.ox; if (Math.abs(dy) > LAISSE){ d.oy = t.clientY - Math.sign(dy) * LAISSE; dy = Math.sign(dy) * LAISSE; } }
+        const le = surH ? dx : dy;
+        if (Math.abs(le) < MORT){ d.dir = null; continue; }
         d.dir = surH ? (dx > 0 ? 'droite' : 'gauche') : (dy > 0 ? 'bas' : 'haut');
         dir = d.dir;
+        kx = surH ? dx / LAISSE : 0; ky = surH ? 0 : dy / LAISSE;
       }
     }
     poserDir(dir); poserA(a); poserB(b);
-    Object.entries(cases).forEach(([k, el])=> el.classList.toggle('on', dir === k));
+    const r = joy.offsetWidth * 0.28;
+    bouton.style.transform = 'translate(' + (kx * r).toFixed(1) + 'px,' + (ky * r).toFixed(1) + 'px)';
+    joy.classList.toggle('on', !!dir);
     bA.classList.toggle('on', a); bB.classList.toggle('on', b);
   };
   ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(ev=> zoneC.addEventListener(ev, lire, { passive:false }));
