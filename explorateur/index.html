@@ -672,43 +672,64 @@ function poserDir(d){
 function poserA(v){ if (v && !entree.a) entree.aAppui = true; entree.a = v; }
 function poserB(v){ if (v && !entree.b) entree.bAppui = true; entree.b = v; }
 (function tactile(){
-  /* Chaque doigt appartient à la commande sur laquelle il s'est posé (moitié gauche = croix, moitié droite
-     = A et B, le bouton le plus proche) et la garde tant qu'il reste posé : rien n'est perdu si le doigt
-     glisse un peu. Tous les doigts sont lus ensemble, à chaque mouvement. */
+  /* CROIX FLOTTANTE : le pouce se pose n'importe où sur la moitié gauche, la croix vient se centrer sous lui,
+     et il suffit de glisser dans une direction. Si le pouce part loin, le centre le suit : on change de
+     direction (même demi-tour) avec un petit mouvement. Moitié droite = A et B (le bouton le plus proche).
+     Chaque doigt garde sa commande tant qu'il reste posé ; tous les doigts sont lus ensemble. */
   const zoneC = document.getElementById('commandes'), croix = document.getElementById('croix');
   const bA = document.getElementById('boutonA'), bB = document.getElementById('boutonB'), bM = document.getElementById('boutonMenu');
   const cases = { haut:croix.querySelector('.h'), bas:croix.querySelector('.bas'), gauche:croix.querySelector('.g'), droite:croix.querySelector('.d') };
-  const doigts = new Map();
+  const doigts = new Map();          // identifiant du doigt -> { role, ox, oy, dir }
   const centre = (el)=>{ const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width]; };
-  let dirAvant = null;
+  const MORT = 10, LAISSE = 42;      // px : zone morte au centre ; distance au-delà de laquelle le centre suit le pouce
+  const placerCroix = (x, y)=>{
+    const rz = zoneC.getBoundingClientRect(), w = croix.offsetWidth;
+    // le dessin reste entier à l'écran, même si le pouce se pose tout au bord
+    croix.style.left = Math.max(0, x - rz.left - w / 2) + 'px'; croix.style.top = Math.max(w / 2, Math.min(rz.height - w / 2, y - rz.top)) + 'px';
+  };
+  const ranger = ()=>{ croix.style.left = ''; croix.style.top = ''; };
   const lire = (e)=>{
     e.preventDefault();
     if (e.type === 'touchstart'){
       const rz = zoneC.getBoundingClientRect(), rm = bM.getBoundingClientRect();
       for (const t of e.changedTouches){
         if (t.clientX >= rm.left - 12 && t.clientX <= rm.right + 12 && t.clientY >= rm.top - 10 && t.clientY <= rm.bottom + 10){
-          doigts.set(t.identifier, 'menu'); entree.menuAppui = true; bM.classList.add('on'); continue; }
-        doigts.set(t.identifier, t.clientX < rz.left + rz.width / 2 ? 'croix' : 'boutons');
+          doigts.set(t.identifier, { role:'menu' }); entree.menuAppui = true; bM.classList.add('on'); continue; }
+        if (t.clientX < rz.left + rz.width / 2){
+          // un seul pouce pilote la croix : le dernier posé
+          for (const [id, d] of doigts) if (d.role === 'croix') doigts.delete(id);
+          doigts.set(t.identifier, { role:'croix', ox:t.clientX, oy:t.clientY, dir:null });
+          placerCroix(t.clientX, t.clientY);
+        } else doigts.set(t.identifier, { role:'boutons' });
       }
     } else if (e.type === 'touchend' || e.type === 'touchcancel'){
-      for (const t of e.changedTouches){ if (doigts.get(t.identifier) === 'menu') bM.classList.remove('on'); doigts.delete(t.identifier); }
+      for (const t of e.changedTouches){ const d = doigts.get(t.identifier);
+        if (d && d.role === 'menu') bM.classList.remove('on');
+        if (d && d.role === 'croix') ranger();
+        doigts.delete(t.identifier); }
     }
-    const [cx, cy, cl] = centre(croix), [ax, ay] = centre(bA), [bx, by] = centre(bB);
+    const [ax, ay] = centre(bA), [bx, by] = centre(bB);
     let dir = null, a = false, b = false;
     for (const t of e.touches){
-      const role = doigts.get(t.identifier);
-      if (role === 'croix'){
-        const dx = t.clientX - cx, dy = t.clientY - cy;
-        if (Math.hypot(dx, dy) < cl * 0.1) continue;
-        const ah = Math.abs(dx), av = Math.abs(dy);
-        // près d'une diagonale, on garde la direction qu'on avait (pas de tremblement entre deux directions)
-        if (dirAvant && Math.min(ah, av) > Math.max(ah, av) * 0.75){ dir = dirAvant; continue; }
-        dir = ah > av ? (dx > 0 ? 'droite' : 'gauche') : (dy > 0 ? 'bas' : 'haut');
-      } else if (role === 'boutons'){
+      const d = doigts.get(t.identifier); if (!d) continue;
+      if (d.role === 'croix'){
+        let dx = t.clientX - d.ox, dy = t.clientY - d.oy;
+        const n = Math.hypot(dx, dy);
+        if (n > LAISSE){ d.ox = t.clientX - dx / n * LAISSE; d.oy = t.clientY - dy / n * LAISSE; dx = t.clientX - d.ox; dy = t.clientY - d.oy;
+          placerCroix(d.ox, d.oy); }
+        if (Math.hypot(dx, dy) >= MORT){
+          const ah = Math.abs(dx), av = Math.abs(dy);
+          // on ne change d'axe que si l'autre l'emporte nettement : pas de tremblement près des diagonales
+          const horiz = d.dir === 'gauche' || d.dir === 'droite', vert = d.dir === 'haut' || d.dir === 'bas';
+          let surH = ah > av;
+          if (horiz && av < ah * 1.25) surH = true; else if (vert && ah < av * 1.25) surH = false;
+          d.dir = surH ? (dx > 0 ? 'droite' : 'gauche') : (dy > 0 ? 'bas' : 'haut');
+        } else d.dir = null;
+        dir = d.dir;
+      } else if (d.role === 'boutons'){
         if (Math.hypot(t.clientX - ax, t.clientY - ay) < Math.hypot(t.clientX - bx, t.clientY - by)) a = true; else b = true;
       }
     }
-    dirAvant = dir;
     poserDir(dir); poserA(a); poserB(b);
     Object.entries(cases).forEach(([k, el])=> el.classList.toggle('on', dir === k));
     bA.classList.toggle('on', a); bB.classList.toggle('on', b);
