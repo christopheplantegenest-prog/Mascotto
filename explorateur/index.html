@@ -395,7 +395,19 @@ function dessinerRobot(e, dos){
   return avecContour(s);
 }
 const imagesRobots = {};
-function imageRobot(id, dos){ const k = id + (dos ? ':dos' : ''); return imagesRobots[k] || (imagesRobots[k] = dessinerRobot(ESPECES[id], dos)); }
+/* Images dessinées (planches ChatGPT découpées) : img/robots/<id>.png, 96 × 96 sur fond transparent.
+   Si l'image existe, elle remplace le robot dessiné en code ; de dos, on la retourne. Sinon, le dessin en code reste. */
+const robotsHD = {};
+function chargerRobotsHD(){
+  Object.keys(ESPECES).forEach(id=>{
+    const im = new Image();
+    im.onload = ()=>{ const c = canevas(im.width, im.height); c.getContext('2d').drawImage(im, 0, 0); c.hd = true; robotsHD[id] = c;
+      const d = canevas(im.width, im.height), g = d.getContext('2d'); g.translate(im.width, 0); g.scale(-1, 1); g.drawImage(im, 0, 0); d.hd = true; robotsHD[id + ':dos'] = d;
+      delete urlsRobots[id]; };
+    im.src = 'img/robots/' + id + '.png';
+  });
+}
+function imageRobot(id, dos){ const k = id + (dos ? ':dos' : ''); if (robotsHD[k]) return robotsHD[k]; return imagesRobots[k] || (imagesRobots[k] = dessinerRobot(ESPECES[id], dos)); }
 const urlsRobots = {};
 function urlRobot(id){ return urlsRobots[id] || (urlsRobots[id] = imageRobot(id).toDataURL()); }
 
@@ -818,9 +830,10 @@ function caseSousLeDoigt(e){
 ecranEl.addEventListener('pointerdown', (e)=>{
   if (e.target.closest('#menu') || e.target.closest('#boutonMenu')) return;
   e.preventDefault();
+  if (performance.now() < gardeJusqua) return;          // ce toucher vient juste de servir : il ne déclenche rien d'autre
   const o = pile[pile.length - 1];
-  if (o){ if (o.annuler && performance.now() - o.ouvertA > 300) o.annuler(); return; }
-  if (dialogue){ entree.aAppui = true; return; }
+  if (o){ if (o.annuler && performance.now() - o.ouvertA > 300){ gardeJusqua = performance.now() + 250; o.annuler(); } return; }
+  if (dialogue){ if (performance.now() - dialogue.ouvertA > 150){ gardeJusqua = performance.now() + 120; entree.aAppui = true; } return; }
   if (mode !== 'monde' || occupe) return;
   doigtPose = true; viser = caseSousLeDoigt(e); planifier(viser);
 });
@@ -953,7 +966,7 @@ async function scene(f){ occupe++; try { await f(); } finally { occupe--; } }
 /* ---------- La bulle de texte ---------- */
 const bulle = document.getElementById('bulle'), texteEl = document.getElementById('texte'), suiteEl = bulle.querySelector('.suite');
 let dialogue = null;
-function dire(lignes, ensuite){ dialogue = { lignes: lignes.slice(), i:0, n:0, ensuite }; bulle.style.display = 'block'; texteEl.textContent = ''; }
+function dire(lignes, ensuite){ dialogue = { lignes: lignes.slice(), i:0, n:0, ensuite, ouvertA: performance.now() }; bulle.style.display = 'block'; texteEl.textContent = ''; }
 const parle = (lignes)=> new Promise(r=> dire(Array.isArray(lignes) ? lignes : [lignes], r));
 function majDialogue(dt){
   const l = dialogue.lignes[dialogue.i];
@@ -983,12 +996,30 @@ function rendreMenu(){
     (o.annuler ? '<div class="retour">Retour</div>' : '');
   const sel = menuEl.querySelector('.choix.sel'); if (sel && sel.scrollIntoView) sel.scrollIntoView({ block:'nearest' });
 }
-menuEl.addEventListener('click', (e)=>{
-  const o = pile[pile.length - 1]; if (!o) return;
-  if (e.target.closest('.retour')){ if (o.annuler) o.annuler(); return; }
-  const c = e.target.closest('.choix'); if (!c) return;
-  o.sel = +c.dataset.i; rendreMenu(); choisirMenu(o);
+/* UN TOUCHER = UNE SEULE ACTION. Un choix ne se valide qu'au moment où le doigt se lève, et seulement si ce
+   même doigt s'était posé sur ce même choix, dans ce même menu, après son ouverture. Ainsi, le toucher qui ferme
+   un texte ou un menu ne peut jamais valider le bouton qui apparaît dessous. */
+let appuiMenu = null, gardeJusqua = 0;
+menuEl.addEventListener('pointerdown', (e)=>{
+  e.preventDefault(); e.stopPropagation();
+  const o = pile[pile.length - 1];
+  if (!o || performance.now() < gardeJusqua || performance.now() - o.ouvertA < 120){ appuiMenu = null; return; }
+  const c = e.target.closest('.choix, .retour');
+  appuiMenu = c ? { menu:o, el:c, id:e.pointerId } : null;
+  if (c && c.classList.contains('choix') && !c.classList.contains('off')){ o.sel = +c.dataset.i; menuEl.querySelectorAll('.choix').forEach(x=> x.classList.toggle('sel', x === c)); }
 });
+menuEl.addEventListener('pointerup', (e)=>{
+  e.preventDefault(); e.stopPropagation();
+  const a = appuiMenu; appuiMenu = null;
+  const o = pile[pile.length - 1];
+  if (!a || a.menu !== o || a.id !== e.pointerId) return;
+  const sous = document.elementFromPoint(e.clientX, e.clientY);
+  if (!sous || !a.el.contains(sous)) return;           // le doigt a glissé hors du choix : rien
+  gardeJusqua = performance.now() + 250;
+  if (a.el.classList.contains('retour')){ if (o.annuler) o.annuler(); return; }
+  choisirMenu(o);
+});
+menuEl.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); });
 function choisirMenu(o){ const it = o.items[o.sel]; if (!it || it.off) return; if (it.f) it.f(); }
 function majMenu(){
   const o = pile[pile.length - 1];
@@ -1595,7 +1626,7 @@ function dessinerCombat(t){
   if (visE && !(fx && fx.type === 'koE' && k >= 1)){
     const img = imageRobot(combat.ennemi.esp), l = 32 * sE;
     ctx.save(); if (fx && fx.type === 'koE'){ ctx.beginPath(); ctx.rect(0, 0, W, ey + 4); ctx.clip(); }
-    ctx.drawImage(img, ex - l / 2 + dxE, ey - l + 6 + dyE, l, l); ctx.restore();
+    ctx.imageSmoothingEnabled = !!img.hd; ctx.drawImage(img, ex - l / 2 + dxE, ey - l + 6 + dyE, l, l); ctx.imageSmoothingEnabled = false; ctx.restore();
   }
   // robot du joueur (de dos)
   let dxJ = -glisse, dyJ = 0, visJ = combat.joueurVu;
@@ -1608,7 +1639,7 @@ function dessinerCombat(t){
   if (visJ){
     const img = imageRobot(combat.joueur.esp, true), l = 32 * sJ;
     ctx.save(); if (fx && fx.type === 'koJ'){ ctx.beginPath(); ctx.rect(0, 0, W, jy + 6); ctx.clip(); }
-    ctx.drawImage(img, jx - l / 2 + dxJ, jy - l + 8 + dyJ, l, l); ctx.restore();
+    ctx.imageSmoothingEnabled = !!img.hd; ctx.drawImage(img, jx - l / 2 + dxJ, jy - l + 8 + dyJ, l, l); ctx.imageSmoothingEnabled = false; ctx.restore();
   }
   // la capsule
   const caps = DECORS.capsule;
@@ -1765,6 +1796,7 @@ function demarrerPartie(){
 preparerTuiles();
 preparerTuilesEnPlus();
 preparerDecors();
+chargerRobotsHD();
 D = charger();
 ajuster();
 demarrerPartie();
