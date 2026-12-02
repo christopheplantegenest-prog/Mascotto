@@ -347,6 +347,8 @@ function preparerDecors(){
   DECORS.lampadaire = sprite(10, 30, g=>{ px(g, 4, 8, 2, 20, '#384050'); px(g, 2, 27, 6, 3, '#384050'); px(g, 1, 2, 8, 7, '#384050'); px(g, 2, 3, 6, 5, '#fff0a0'); });
   DECORS.fontaine = sprite(32, 30, g=>{ ellipse(g, 16, 20, 15, 9, P.roche2); ellipse(g, 16, 19, 13, 7, P.eau); ellipse(g, 16, 18, 9, 4, P.eau2 || '#80c8f8');
     px(g, 14, 6, 4, 13, P.roche); px(g, 12, 6, 8, 3, P.roche2); px(g, 15, 1, 2, 6, '#c8e8ff'); px(g, 11, 4, 2, 4, '#c8e8ff'); px(g, 19, 4, 2, 4, '#c8e8ff'); });
+  DECORS.arbreBaies = sprite(16, 24, g=>{ px(g, 7, 16, 3, 8, P.tronc2); ellipse(g, 8, 9, 7.5, 8, P.feuille2); ellipse(g, 8, 8, 6.5, 7, P.feuille);
+    [[4,6],[10,5],[7,10],[11,11],[3,11]].forEach(([x, y])=>{ px(g, x, y, 3, 3, '#d02848'); px(g, x, y, 1, 1, '#ff98a8'); }); });
   DECORS.capsule = sprite(10, 10, g=>{ ellipse(g, 5, 5, 4.5, 4.5, P.rouge); px(g, 0, 5, 10, 5, P.blanc); ellipse(g, 5, 7, 4, 3, P.blanc); px(g, 1, 5, 8, 1, '#383848'); px(g, 4, 4, 2, 2, P.blanc); });
   DECORS.objetSol = [0, 1].map(f=> { const c = canevas(16, 16), g = c.getContext('2d'); g.drawImage(DECORS.capsule, 3, 4);
     if (f){ px(g, 12, 2, 1, 3, P.blanc); px(g, 11, 3, 3, 1, P.blanc); } return c; });
@@ -410,13 +412,16 @@ const imagesRobots = {};
 const robotsHD = {};
 /* même chose pour le décor (bâtiments, arbres, meubles…) : DECOR_HD[clé] = image détaillée */
 const DECOR_HD = {};
+/* les personnages dessinés : PERSO_HD['joueur:bas'] (bas = de face, haut = de dos, gauche, droite) */
+const PERSO_HD = {};
+const COUL_VERS_PERSO = { prof:'prof' };
 /* place maximale d'une image dessinée, en cases [largeur, hauteur] : l'image y entre en gardant ses proportions,
    posée en bas et centrée sur sa place. Un lampadaire fin reste à hauteur d'homme, un buisson large n'est pas écrasé. */
 const CADRE_HD = {
   grandArbre:[2.4, 3], sapin:[1.4, 2.4], buisson:[1.5, 1.2], rocher:[1.3, 1.1], lampadaire:[0.9, 2.2], fontaine:[2.4, 2],
   etagere:[2, 2.6], lit:[1, 2.2], table:[2, 1.6], machine:[2, 2.6], comptoir:[3, 1.6], plante:[1, 1.6],
 };
-const TAILLES_ACCESSOIRES = { grandArbre:[2, 2], sapin:[1, 1], buisson:[1, 1], rocher:[1, 1], lampadaire:[1, 1], fontaine:[2, 2] };
+const TAILLES_ACCESSOIRES = { arbreBaies:[1, 1], grandArbre:[2, 2], sapin:[1, 1], buisson:[1, 1], rocher:[1, 1], lampadaire:[1, 1], fontaine:[2, 2] };
 function poserImageDecor(cle, src){
   const im = new Image();
   im.onload = ()=>{ const c = canevas(im.width, im.height); c.getContext('2d').drawImage(im, 0, 0); c.hd = true; DECOR_HD[cle] = c; };
@@ -435,6 +440,7 @@ async function chargerRobotsHD(){
     if (P && P !== window && typeof P.explorateurImagesRobots === 'function'){
       const imgs = await P.explorateurImagesRobots();
       Object.entries(imgs || {}).forEach(([id, src])=>{ if (ESPECES[id]) poserImageRobot(id, src); });
+      if (typeof P.explorateurImagesPersos === 'function'){ const ps = await P.explorateurImagesPersos(); Object.entries(ps || {}).forEach(([k, src])=>{ const im = new Image(); im.onload = ()=>{ const c = canevas(im.width, im.height); c.getContext('2d').drawImage(im, 0, 0); PERSO_HD[k] = c; }; im.src = src; }); }
       if (typeof P.explorateurImagesDecor === 'function'){ const dec = await P.explorateurImagesDecor(); Object.entries(dec || {}).forEach(([k, src])=> poserImageDecor(k, src)); }
     }
   } catch(e){ /* ouvert seul, hors de Mascotto : les robots dessinés en code */ }
@@ -452,55 +458,66 @@ const ATTAQUES = {
   griffe:    { nom:'Griffe', type:'Neutre', puis:40, prec:100 },
   coupcle:   { nom:'Coup de clé', type:'Métal', puis:45, prec:95 },
   rivet:     { nom:'Rivet', type:'Métal', puis:65, prec:90 },
-  rouille:   { nom:'Rouille', type:'Métal', puis:40, prec:100 },
-  etincelle: { nom:'Étincelle', type:'Élec', puis:40, prec:100 },
-  decharge:  { nom:'Décharge', type:'Élec', puis:65, prec:85 },
+  rouille:   { nom:'Rouille', type:'Métal', puis:40, prec:100, baisse:['def',0.3] },
+  etincelle: { nom:'Étincelle', type:'Élec', puis:40, prec:100, statut:['para',0.1] },
+  decharge:  { nom:'Décharge', type:'Élec', puis:65, prec:85, statut:['para',0.3] },
   bourdon:   { nom:'Bourdon', type:'Élec', puis:35, prec:100 },
   liane:     { nom:'Liane', type:'Plante', puis:40, prec:100 },
   racine:    { nom:'Fouet-racine', type:'Plante', puis:65, prec:90 },
-  spore:     { nom:'Spore', type:'Plante', puis:35, prec:100 },
+  spore:     { nom:'Spore', type:'Plante', puis:0, prec:75, statut:['sommeil',1] },
   lueur:     { nom:'Lueur', type:'Élec', puis:55, prec:95 },
   piston:    { nom:'Piston', type:'Métal', puis:55, prec:95 },
   marteau:   { nom:'Marteau-pilon', type:'Métal', puis:85, prec:85 },
   mousse:    { nom:'Mousse', type:'Plante', puis:55, prec:95 },
-  seve:      { nom:'Sève brûlante', type:'Plante', puis:85, prec:85 },
-  eclair:    { nom:'Éclair', type:'Élec', puis:55, prec:95 },
-  tonnerre:  { nom:'Tonnerre', type:'Élec', puis:85, prec:85 },
-  plaquage:  { nom:'Plaquage', type:'Neutre', puis:60, prec:95 },
+  seve:      { nom:'Sève brûlante', type:'Plante', puis:85, prec:85, statut:['poison',0.3] },
+  eclair:    { nom:'Éclair', type:'Élec', puis:55, prec:95, statut:['para',0.2] },
+  tonnerre:  { nom:'Tonnerre', type:'Élec', puis:85, prec:85, statut:['para',0.1] },
+  plaquage:  { nom:'Plaquage', type:'Neutre', puis:60, prec:95, statut:['para',0.1] },
+  /* attaques de soutien : pas de dégâts, elles changent le combat */
+  blindage:  { nom:'Blindage', type:'Métal', puis:0, prec:100, soi:['def',1] },
+  surcharge: { nom:'Surcharge', type:'Élec', puis:0, prec:100, soi:['att',1] },
+  grincement:{ nom:'Grincement', type:'Neutre', puis:0, prec:90, baisse:['def',1] },
+  rugissement:{ nom:'Rugissement', type:'Neutre', puis:0, prec:100, baisse:['att',1] },
+  regenere:  { nom:'Régénération', type:'Plante', puis:0, prec:100, soin:0.5 },
+  toxine:    { nom:'Toxine', type:'Plante', puis:0, prec:85, statut:['poison',1] },
 };
+/* PP : combien de fois une attaque peut servir avant de repasser au centre de soin (ou chez maman) */
+Object.values(ATTAQUES).forEach(a=>{ a.pp = a.puis === 0 ? 20 : a.puis <= 40 ? 30 : a.puis <= 65 ? 15 : 8; });
+const NOMS_STATUTS = { para:'paralysé', poison:'empoisonné', sommeil:'endormi' };
+const COURTS_STATUTS = { para:'PAR', poison:'PSN', sommeil:'SOM' };
 const ESPECES = {
   boulon:    { nom:'Boulon', type:'Métal', base:{ pv:46, att:52, def:52, vit:44 }, xp:62, evo:['boulonar',12], taux:0.5,
-               appris:[[1,'charge'],[1,'coupcle'],[7,'rouille'],[10,'rivet'],[14,'piston'],[18,'marteau']],
+               appris:[[1,'charge'],[1,'coupcle'],[5,'grincement'],[7,'rouille'],[10,'rivet'],[13,'blindage'],[16,'piston'],[20,'marteau']],
                dessin:{ corps:'rond', coul:['#7088b0','#48608a','#a8c0e0'], oeil:'#20c8f0', antenne:'#f04848', pattes:true } },
   brindille: { nom:'Brindille', type:'Plante', base:{ pv:50, att:48, def:50, vit:46 }, xp:62, evo:['sylvebranche',12], taux:0.5,
-               appris:[[1,'charge'],[1,'liane'],[7,'spore'],[10,'racine'],[14,'mousse'],[18,'seve']],
+               appris:[[1,'charge'],[1,'liane'],[5,'rugissement'],[7,'spore'],[10,'racine'],[13,'regenere'],[16,'mousse'],[20,'seve']],
                dessin:{ corps:'goutte', coul:['#60b860','#3a8a40','#a0e080'], oeil:'#f08020', feuille:true, pattes:true } },
   etincel:   { nom:'Étincel', type:'Élec', base:{ pv:42, att:54, def:44, vit:56 }, xp:62, evo:['volturion',12], taux:0.5,
-               appris:[[1,'griffe'],[1,'etincelle'],[7,'bourdon'],[10,'decharge'],[14,'eclair'],[18,'tonnerre']],
+               appris:[[1,'griffe'],[1,'etincelle'],[5,'rugissement'],[7,'bourdon'],[10,'decharge'],[13,'surcharge'],[16,'eclair'],[20,'tonnerre']],
                dessin:{ corps:'boite', coul:['#f0c040','#c08a20','#fff090'], oeil:'#3070e0', antenne:'#40a0ff', eclair:true, pattes:true } },
   rouillard: { nom:'Rouillard', type:'Métal', base:{ pv:40, att:44, def:50, vit:36 }, xp:50, evo:['rouillatank',14], taux:0.65,
-               appris:[[1,'charge'],[3,'rouille'],[9,'coupcle'],[13,'piston']],
+               appris:[[1,'charge'],[3,'rouille'],[6,'grincement'],[9,'coupcle'],[13,'piston']],
                dessin:{ corps:'boite', coul:['#a86a40','#7a4628','#d09060'], oeil:'#f04040', visiere:true, pattes:'insecte' } },
   voltmouche:{ nom:'Volt-Mouche', type:'Élec', base:{ pv:34, att:44, def:36, vit:62 }, xp:52, evo:['voltfrelon',14], taux:0.6,
-               appris:[[1,'charge'],[3,'bourdon'],[9,'etincelle'],[13,'eclair']],
+               appris:[[1,'charge'],[3,'bourdon'],[6,'surcharge'],[9,'etincelle'],[13,'eclair']],
                dessin:{ corps:'rond', rx:9, ry:8, coul:['#e8d040','#3a3a48','#fff8a0'], oeil:'#e83838', antenne:'#fff060', ailes:true } },
   poussebot: { nom:'Pousse-Bot', type:'Plante', base:{ pv:46, att:40, def:44, vit:40 }, xp:50, evo:['arbobot',14], taux:0.65,
-               appris:[[1,'charge'],[3,'spore'],[9,'liane'],[13,'mousse']],
+               appris:[[1,'charge'],[3,'liane'],[6,'toxine'],[9,'spore'],[13,'mousse']],
                dessin:{ corps:'rond', coul:['#78a850','#4e7a34','#b0d880'], oeil:'#f0e040', feuille:true, pattes:'roue' } },
   lumen:     { nom:'Lumen', type:'Élec', base:{ pv:48, att:58, def:46, vit:60 }, xp:80, taux:0.35,
-               appris:[[1,'etincelle'],[1,'lueur'],[10,'decharge']],
+               appris:[[1,'etincelle'],[1,'lueur'],[5,'surcharge'],[10,'decharge']],
                dessin:{ corps:'goutte', coul:['#a070e0','#6a40a8','#e0c8ff'], oeil:'#40e0ff', antenne:'#fff8a0' } },
 };
 Object.assign(ESPECES, {
   /* formes évoluées */
   boulonar:    { nom:'Boulonar', type:'Métal', base:{ pv:62, att:72, def:70, vit:56 }, xp:140, taux:0.2,
-                 appris:[[1,'charge'],[1,'coupcle'],[10,'rivet'],[14,'piston'],[18,'marteau']],
+                 appris:[[1,'charge'],[1,'coupcle'],[10,'rivet'],[13,'blindage'],[16,'piston'],[20,'marteau']],
                  dessin:{ corps:'rond', rx:13, ry:12, coul:['#5a72a0','#384a78','#98b0d8'], oeil:'#20e0ff', antenne:'#ff5050', pattes:true, cornes:true } },
   sylvebranche:{ nom:'Sylvebranche', type:'Plante', base:{ pv:68, att:66, def:66, vit:60 }, xp:140, taux:0.2,
-                 appris:[[1,'charge'],[1,'liane'],[10,'racine'],[14,'mousse'],[18,'seve']],
+                 appris:[[1,'charge'],[1,'liane'],[10,'racine'],[13,'regenere'],[16,'mousse'],[20,'seve']],
                  dessin:{ corps:'goutte', coul:['#409a48','#286a30','#80d070'], oeil:'#ffa020', feuille:true, grandesFeuilles:true, pattes:true } },
   volturion:   { nom:'Volturion', type:'Élec', base:{ pv:58, att:74, def:58, vit:76 }, xp:140, taux:0.2,
-                 appris:[[1,'griffe'],[1,'etincelle'],[10,'decharge'],[14,'eclair'],[18,'tonnerre']],
+                 appris:[[1,'griffe'],[1,'etincelle'],[10,'decharge'],[13,'surcharge'],[16,'eclair'],[20,'tonnerre']],
                  dessin:{ corps:'boite', coul:['#f0a820','#b87010','#ffe070'], oeil:'#2860e0', antenne:'#60c0ff', eclair:true, pattes:true, cornes:true } },
   rouillatank: { nom:'Rouillatank', type:'Métal', base:{ pv:60, att:62, def:78, vit:40 }, xp:120, taux:0.3,
                  appris:[[1,'charge'],[1,'rouille'],[9,'coupcle'],[13,'piston'],[17,'marteau']],
@@ -513,17 +530,17 @@ Object.assign(ESPECES, {
                  dessin:{ corps:'rond', rx:12, ry:11, coul:['#5a8a40','#3a6028','#98c870'], oeil:'#ffe040', feuille:true, grandesFeuilles:true, pattes:'roue' } },
   /* nouveaux robots sauvages */
   ferrox:      { nom:'Ferrox', type:'Métal', base:{ pv:44, att:52, def:58, vit:42 }, xp:60, taux:0.5,
-                 appris:[[1,'charge'],[4,'rouille'],[8,'piston'],[14,'rivet']],
+                 appris:[[1,'charge'],[4,'rouille'],[6,'blindage'],[8,'piston'],[14,'rivet']],
                  dessin:{ corps:'goutte', coul:['#9aa4b4','#5a6478','#d0d8e4'], oeil:'#f0a020', visiere:true, pattes:'roue' } },
   ronceau:     { nom:'Ronceau', type:'Plante', base:{ pv:46, att:56, def:46, vit:52 }, xp:60, taux:0.5,
-                 appris:[[1,'griffe'],[4,'spore'],[8,'liane'],[14,'racine']],
+                 appris:[[1,'griffe'],[4,'liane'],[6,'toxine'],[8,'spore'],[14,'racine']],
                  dessin:{ corps:'boite', coul:['#5a8a3a','#3a5a28','#8ab860'], oeil:'#e04060', feuille:true, pattes:'insecte' } },
   cumulo:      { nom:'Cumulo', type:'Élec', base:{ pv:50, att:50, def:48, vit:58 }, xp:65, taux:0.45,
-                 appris:[[1,'charge'],[4,'bourdon'],[8,'etincelle'],[14,'eclair']],
+                 appris:[[1,'charge'],[4,'bourdon'],[6,'rugissement'],[8,'etincelle'],[14,'eclair']],
                  dessin:{ corps:'rond', rx:12, ry:8, coul:['#e8eef8','#a8b4c8','#ffffff'], oeil:'#3a8ae8', antenne:'#ffe040', ailes:true } },
   /* le gardien du Bois des Lucioles */
   sylvatek:    { nom:'Sylvatek', type:'Métal', base:{ pv:80, att:70, def:80, vit:50 }, xp:200, taux:0.25,
-                 appris:[[1,'plaquage'],[1,'mousse'],[1,'piston'],[1,'lueur']],
+                 appris:[[1,'plaquage'],[1,'mousse'],[1,'regenere'],[1,'piston']],
                  dessin:{ corps:'rond', rx:13, ry:12, coul:['#7a8a70','#5a6a54','#9aa890'], oeil:'#e0f080', antenne:'#e0f080', feuille:true, pattes:true, cornes:true } },
 });
 const OBJETS = {
@@ -532,9 +549,12 @@ const OBJETS = {
   superhuile: { nom:'Super-Huile', aide:'Rend 60 PV à un robot.', soin:60 },
   supercapsule: { nom:'Super-Capsule', aide:'Attrape bien plus facilement.', capture:1.7 },
   rappel: { nom:'Rappel', aide:'Remet debout un robot hors service.', rappel:true },
+  totalsoin: { nom:'Total Soin', aide:'Guérit la paralysie, le poison et le sommeil.', statut:true },
+  ether: { nom:'Éther', aide:'Rend 10 PP à toutes les attaques d\'un robot.', pp:10 },
+  baie: { nom:'Baie', aide:'Cueillie sur un arbre. Rend 15 PV.', soin:15 },
 };
 OBJETS.capsule.capture = 1;
-const PRIX = { capsule:60, huile:40, superhuile:120, supercapsule:180, rappel:250 };
+const PRIX = { capsule:60, huile:40, superhuile:120, supercapsule:180, totalsoin:100, ether:200, rappel:250 };
 function stats(r){
   const b = ESPECES[r.esp].base, n = r.niv;
   return { pvMax: Math.floor(b.pv * 2 * n / 100) + n + 10, att: Math.floor(b.att * 2 * n / 100) + 5,
@@ -544,9 +564,15 @@ function nouveauRobot(esp, niv){
   const r = { esp, niv, xp: niv * niv * niv, att: [] };
   ESPECES[esp].appris.forEach(([n, a])=>{ if (n <= niv && !r.att.includes(a)) r.att.push(a); });
   r.att = r.att.slice(-4);
-  r.pv = stats(r).pvMax; r.pvAff = r.pv;
+  r.pv = stats(r).pvMax; r.pvAff = r.pv; r.statut = null;
+  r.pp = {}; r.att.forEach(a=> r.pp[a] = ATTAQUES[a].pp);
   return r;
 }
+/* une vieille sauvegarde n'a pas de PP : on les remplit */
+function completerRobot(r){ r.pp = r.pp || {}; r.att.forEach(a=>{ if (r.pp[a] === undefined) r.pp[a] = ATTAQUES[a].pp; }); if (r.statut === undefined) r.statut = null; return r; }
+ATTAQUES.lutte = { nom:'Lutte', type:'Neutre', puis:40, prec:100, pp:Infinity };
+/* le jour et la nuit suivent la vraie heure du téléphone */
+function estNuit(){ const h = new Date().getHours(); return h >= 20 || h < 6; }
 const nomR = (r)=> ESPECES[r.esp].nom;
 
 /* ---------- Les zones ---------- */
@@ -564,6 +590,7 @@ const COUL = {
   iris:    { peau:'#f8c8a0', peau2:'#e0a080', cheveux:'#f0a0c0', casquette:'#ffffff', visiere:'#e04858', blanc:'#ffffff', haut:'#ffffff', haut2:'#f0c0c8', pantalon:'#e04858', chaussure:'#ffffff' },
   marchand:{ peau:'#e0a878', peau2:'#c08858', cheveux:'#3a2a1a', casquette:'#3a9a60', visiere:'#287040', blanc:'#ffffff', haut:'#3a9a60', haut2:'#287040', pantalon:'#484848', chaussure:'#202028' },
   volta:   { peau:'#f0c098', peau2:'#d8a078', cheveux:'#f8e040', casquette:'#f8e040', visiere:'#c0a020', blanc:'#f8e040', haut:'#202838', haut2:'#f0c020', pantalon:'#202838', chaussure:'#f0c020' },
+  kael:    { peau:'#f0c098', peau2:'#d8a078', cheveux:'#d02828', casquette:'#d02828', visiere:'#a01818', blanc:'#d02828', haut:'#282830', haut2:'#7040b0', pantalon:'#202028', chaussure:'#606070' },
   rando:   { peau:'#c88a60', peau2:'#a86a40', cheveux:'#302018', casquette:'#e8c030', visiere:'#b89010', blanc:'#ffffff', haut:'#d84848', haut2:'#a83030', pantalon:'#485868', chaussure:'#202028' },
 };
 const ZONES = {
@@ -603,12 +630,13 @@ const ZONES = {
       'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
     ],
     batiments:[ { x:10, y:11, cases:5, porte:2, vers:'maison', ax:4, ay:7 }, { x:25, y:11, cases:7, porte:3, vers:'labo', ax:5, ay:9, labo:true } ],
-    accessoires:[ ['fontaine',21,11], ['lampadaire',17,14], ['lampadaire',20,14], ['grandArbre',3,12], ['sapin',36,12], ['sapin',36,16], ['buisson',9,10], ['buisson',31,10], ['buisson',15,10] ],
+    entree: entreeBourg,
+    accessoires:[ ['arbreBaies',9,20,'baie-bourg'], ['fontaine',21,11], ['lampadaire',17,14], ['lampadaire',20,14], ['grandArbre',3,12], ['sapin',36,12], ['sapin',36,16], ['buisson',9,10], ['buisson',31,10], ['buisson',15,10] ],
     sorties:[ { x:18, y:-1, vers:'route1', ax:9, ay:35, dir:'haut', robot:true }, { x:19, y:-1, vers:'route1', ax:10, ay:35, dir:'haut', robot:true } ],
     panneaux:{ '17,10':['BOURG-DES-PINS', 'Un petit bourg où le vent sent la résine.'], '28,19':['ÉTANG DU BOURG', 'Ne nourrissez pas les robots aquatiques.'] },
     objets:[ { id:'b-huile', x:36, y:25, quoi:'huile', n:1 } ],
     caches:[ { id:'b-cache', x:19, y:17, quoi:'capsule', n:1 } ],
-    rencontres:{ taux:0.09, liste:[['rouillard',2,4,50],['poussebot',2,4,50]] },
+    rencontres:{ taux:0.09, liste:[['rouillard',2,4,50],['poussebot',2,4,50]], nuit:[['rouillard',2,4,40],['voltmouche',2,4,40],['cumulo',3,4,20]] },
     pnj:[
       { id:'lou', x:24, y:16, coul:'lou', dir:'gauche', bouge:[3,2], parler: ()=> D.equipe.length
           ? ['Tu as un robot ! Trop bien !', 'Au nord, le Chemin des Pins mène au Bois des Lucioles. Il paraît qu\'un robot qui brille y vit…']
@@ -678,13 +706,13 @@ const ZONES = {
       'TT.......==.......TT',
       'TTTTTTTTT==TTTTTTTTT',
     ],
-    accessoires:[ ['sapin',4,9], ['sapin',16,9], ['buisson',6,14], ['buisson',14,14], ['grandArbre',13,21], ['rocher',16,13], ['buisson',3,28] ],
+    accessoires:[ ['arbreBaies',3,15,'baie-route1'], ['arbreBaies',16,26,'baie-route2'], ['sapin',4,9], ['sapin',16,9], ['buisson',6,14], ['buisson',14,14], ['grandArbre',13,21], ['rocher',16,13], ['buisson',3,28] ],
     sorties:[ { x:9, y:36, vers:'bourg', ax:18, ay:0, dir:'bas' }, { x:10, y:36, vers:'bourg', ax:19, ay:0, dir:'bas' },
               { x:9, y:-1, vers:'foret', ax:11, ay:25, dir:'haut' }, { x:10, y:-1, vers:'foret', ax:12, ay:25, dir:'haut' } ],
     panneaux:{ '8,6':['CHEMIN DES PINS', 'Nord : Bois des Lucioles. Sud : Bourg-des-Pins.'], '15,32':['ASTUCE', 'Une Capsule attrape bien mieux un robot affaibli.'] },
     objets:[ { id:'r-caps1', x:3, y:21, quoi:'capsule', n:2 }, { id:'r-huile', x:17, y:27, quoi:'huile', n:1 }, { id:'r-caps2', x:16, y:1, quoi:'capsule', n:1 } ],
     caches:[ { id:'r-cache', x:13, y:11, quoi:'huile', n:1 } ],
-    rencontres:{ taux:0.09, liste:[['rouillard',3,5,30],['voltmouche',3,5,25],['poussebot',3,5,25],['ferrox',4,6,20]] },
+    rencontres:{ taux:0.09, liste:[['rouillard',3,5,30],['voltmouche',3,5,25],['poussebot',3,5,25],['ferrox',4,6,20]], nuit:[['voltmouche',4,6,35],['cumulo',4,6,35],['ferrox',4,6,20],['lumen',5,6,10]] },
     pnj:[
       { id:'leo', x:12, y:16, coul:'leo', dir:'gauche', dresseur:{ nom:'Léo', drapeau:'leo',
           avant:['Hé, toi ! Tes yeux ont croisé les miens : on se bat !'], perdu:['Pas mal… Tiens, prends ça.'], gain:{ huile:2, argent:150 },
@@ -723,13 +751,14 @@ const ZONES = {
       'FFFFFFFFF..==..FFFFFFFFF',
       'FFFFFFFFFFF==FFFFFFFFFFF',
     ],
-    accessoires:[ ['grandArbre',4,3], ['grandArbre',18,4], ['buisson',8,18], ['rocher',16,19], ['buisson',20,21] ],
+    entree: entreeForet,
+    accessoires:[ ['arbreBaies',6,15,'baie-foret'], ['grandArbre',4,3], ['grandArbre',18,4], ['buisson',8,18], ['rocher',16,19], ['buisson',20,21] ],
     sorties:[ { x:11, y:26, vers:'route1', ax:9, ay:0, dir:'bas' }, { x:12, y:26, vers:'route1', ax:10, ay:0, dir:'bas' },
               { x:11, y:-1, vers:'ville', ax:11, ay:23, dir:'haut' }, { x:12, y:-1, vers:'ville', ax:12, ay:23, dir:'haut' } ],
     meubles:[ { d:'statue', x:11, y:0, l:2, h:2, visible: ()=> !D.drapeaux.gardien, action: reveillerGardien } ],
     objets:[ { id:'f-caps', x:20, y:17, quoi:'capsule', n:2 } ],
     caches:[ { id:'f-cache', x:9, y:3, quoi:'huile', n:2 } ],
-    rencontres:{ taux:0.1, liste:[['voltmouche',5,8,25],['poussebot',5,8,25],['ronceau',6,8,25],['cumulo',6,8,13],['lumen',7,9,12]] },
+    rencontres:{ taux:0.1, liste:[['voltmouche',5,8,25],['poussebot',5,8,25],['ronceau',6,8,25],['cumulo',6,8,13],['lumen',7,9,12]], nuit:[['lumen',7,10,40],['cumulo',6,9,25],['ronceau',6,9,20],['voltmouche',6,9,15]] },
     pnj:[
       { id:'mira', x:16, y:5, coul:'mira', dir:'gauche', bouge:[2,1], dresseur:{ nom:'Mira', drapeau:'mira',
           avant:['Chut… Les lucioles dorment. Mais un petit combat, ça ne les réveillera pas !'], perdu:['Tu te débrouilles bien. Prends ces Capsules.'], gain:{ capsule:3, argent:250 },
@@ -768,7 +797,8 @@ const ZONES = {
     batiments:[ { x:8, y:2, cases:7, porte:3, vers:'arene', ax:5, ay:11, toit:['#e07820','#b05810','#ffa850'], labo:true },
                 { x:3, y:9, cases:5, porte:2, vers:'centre', ax:4, ay:7, toit:['#e04858','#b03040','#ff8090'] },
                 { x:15, y:9, cases:5, porte:2, vers:'boutique', ax:4, ay:7, toit:['#3a9a60','#287040','#70d090'] } ],
-    accessoires:[ ['fontaine',13,16], ['lampadaire',10,13], ['lampadaire',13,13], ['sapin',20,2], ['sapin',3,2], ['buisson',4,7], ['buisson',18,7], ['grandArbre',19,19], ['rocher',3,20] ],
+    entree: entreeVille,
+    accessoires:[ ['arbreBaies',6,4,'baie-ville'], ['fontaine',13,16], ['lampadaire',10,13], ['lampadaire',13,13], ['sapin',20,2], ['sapin',3,2], ['buisson',4,7], ['buisson',18,7], ['grandArbre',19,19], ['rocher',3,20] ],
     sorties:[ { x:11, y:24, vers:'foret', ax:11, ay:0, dir:'bas' }, { x:12, y:24, vers:'foret', ax:12, ay:0, dir:'bas' } ],
     panneaux:{ '20,8':['VILLE-HAUTE', 'Arène au nord. Centre de soin à gauche, boutique à droite.'] },
     objets:[ { id:'v-rappel', x:21, y:21, quoi:'rappel', n:1 } ],
@@ -1093,7 +1123,7 @@ const DIRS = { haut:[0,-1], bas:[0,1], gauche:[-1,0], droite:[1,0] };
 const OPPOSE = { haut:'bas', bas:'haut', gauche:'droite', droite:'gauche' };
 let zone = null, joueur = null, personnages = [];
 const spritesPnj = {};
-function nouveauPerso(x, y, coul, dir){ return { cx:x, cy:y, vx:x, vy:y, dir:dir || 'bas', t:1, duree:DUREE_MARCHE, pied:0, sprites: spritesPnj[coul] || (spritesPnj[coul] = dessinerPerso(COUL[coul])) }; }
+function nouveauPerso(x, y, coul, dir){ return { coul, cx:x, cy:y, vx:x, vy:y, dir:dir || 'bas', t:1, duree:DUREE_MARCHE, pied:0, sprites: spritesPnj[coul] || (spritesPnj[coul] = dessinerPerso(COUL[coul])) }; }
 function preparerZone(id){
   const z = ZONES[id];
   if (!z.pret){
@@ -1107,7 +1137,7 @@ function preparerZone(id){
     });
     (z.meubles || []).forEach(m=> z.decors.push(Object.assign({}, m, { img: DECORS[m.d], hd: m.hd || m.d })));
     /* le décor dehors : grand arbre, sapin, buisson, rocher, lampadaire, fontaine (bloquent leur place) */
-    (z.accessoires || []).forEach(([d, x, y])=>{ const t = TAILLES_ACCESSOIRES[d]; z.decors.push({ d, x, y, l:t[0], h:t[1], img: DECORS[d], hd: d }); });
+    (z.accessoires || []).forEach(([d, x, y, id])=>{ const t = TAILLES_ACCESSOIRES[d]; z.decors.push({ d, x, y, l:t[0], h:t[1], img: DECORS[d], hd: d, action: d === 'arbreBaies' ? ()=> cueillirBaie(id) : null }); });
     z.pnjVivants = (z.pnj || []).map(p=>{ const v = nouveauPerso(p.x, p.y, p.coul, p.dir); v.def = p; v.ox = p.x; v.oy = p.y; v.prochainPas = 0; return v; });
     z.pret = true;
   }
@@ -1123,10 +1153,11 @@ function estBloque(x, y){
   return !!(decorEn(x, y) || objetEn(x, y) || persoEn(x, y));
 }
 function sortieEn(x, y){ return (zone.sorties || []).find(s=> s.x === x && s.y === y); }
+function majPersonnages(){ personnages = [joueur].concat(zone.pnjVivants.filter(p=> !p.def.visible || p.def.visible())); }
 function entrerZone(id, x, y, dir){
   zone = preparerZone(id);
   joueur.cx = joueur.vx = x; joueur.cy = joueur.vy = y; joueur.t = 1; if (dir) joueur.dir = dir;
-  personnages = [joueur].concat(zone.pnjVivants);
+  majPersonnages();
   D.zone = id;
 }
 const fondu = document.getElementById('fondu'), nomZoneEl = document.getElementById('nomZone');
@@ -1134,6 +1165,7 @@ let minuterieNom = null;
 async function changerZone(s){
   await scene(async ()=>{
     fondu.style.opacity = '1'; await attendre(150);
+    const venantDe = zone.id;
     entrerZone(s.vers, s.ax, s.ay, s.dir);
     sauver();
     await attendre(40); fondu.style.opacity = '0';
@@ -1141,6 +1173,7 @@ async function changerZone(s){
       minuterieNom = setTimeout(()=> nomZoneEl.style.display = 'none', 1800); }
     else nomZoneEl.style.display = 'none';
     await attendre(120);
+    if (zone.entree) await zone.entree(venantDe);
   });
 }
 
@@ -1252,7 +1285,7 @@ async function parlerA(p){
   const r = typeof def.parler === 'function' ? def.parler() : def.parler;
   if (r && typeof r.then === 'function') await r; else await parle(r);
 }
-function soignerEquipe(){ D.equipe.forEach(r=>{ r.pv = stats(r).pvMax; r.pvAff = r.pv; }); }
+function soignerEquipe(){ D.equipe.forEach(r=>{ completerRobot(r); r.pv = stats(r).pvMax; r.pvAff = r.pv; r.statut = null; r.att.forEach(a=> r.pp[a] = ATTAQUES[a].pp); }); }
 async function parlerMaman(){
   if (!D.equipe.length){ await parle(['Maman : Tu es enfin réveillé !', 'La professeure Cassis te cherchait. Son labo est juste à droite, en sortant.']); return; }
   const fatigues = D.equipe.some(r=> r.pv < stats(r).pvMax);
@@ -1282,7 +1315,7 @@ async function choisirStarter(st){
   const r = await question('Choisir ' + e.nom + ', le robot ' + e.type + ' ?');
   if (r !== 0) return;
   D.drapeaux.starter = st.esp;
-  const rob = nouveauRobot(st.esp, 5); D.equipe.push(rob);
+  const rob = nouveauRobot(st.esp, 5); D.equipe.push(rob); noterVu(st.esp, true);
   donner('capsule', 5); donner('huile', 2); sauver();
   await parle(['Tu reçois ' + e.nom + ' !', 'Cassis : Excellent choix ! Tiens, prends aussi 5 Capsules et 2 Huiles.',
     'Les hautes herbes, au nord du bourg, sont pleines de robots sauvages. Bonne exploration !']);
@@ -1295,19 +1328,137 @@ function barreHtml(r){
 }
 function ligneRobot(r){
   return '<div class="ligneRobot"><img src="' + urlRobot(r.esp) + '"><div class="col"><div>' + nomR(r) + ' <small style="display:inline">Nv' + r.niv + '</small></div>' +
-    barreHtml(r) + '<small>' + (r.pv > 0 ? r.pv + ' / ' + stats(r).pvMax + ' PV' : 'Hors service') + '</small></div></div>';
+    barreHtml(r) + '<small>' + (r.pv > 0 ? r.pv + ' / ' + stats(r).pvMax + ' PV' + (r.statut ? ' · ' + NOMS_STATUTS[r.statut] : '') : 'Hors service') + '</small></div></div>';
 }
 async function ouvrirMenuPrincipal(){
   await scene(async ()=>{
     for (;;){
-      const c = await demander(['ÉQUIPE', 'SAC', 'NOUVELLE PARTIE', 'FERMER'], { haut:true });
+      const h = new Date();
+      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', 'NOUVELLE PARTIE', 'FERMER'], { haut:true,
+        titre: String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') + (estNuit() ? ' · nuit' : ' · jour') });
       if (c === 0) await menuEquipe(false);
       else if (c === 1) await menuSac(false);
-      else if (c === 2){ if (await question('Tout effacer et recommencer ?', ['Non', 'Oui']) === 1){ D = partieNeuve(); demarrerPartie(); return; } }
+      else if (c === 2) await menuRobodex();
+      else if (c === 3) await carteDresseur();
+      else if (c === 4){ if (await question('Tout effacer et recommencer ?', ['Non', 'Oui']) === 1){ D = partieNeuve(); demarrerPartie(); return; } }
       else return;
     }
   });
 }
+
+/* ---------- Robodex, carte du dresseur ---------- */
+function noterVu(esp, attrape){ D.vus = D.vus || {}; D.capt = D.capt || {}; D.vus[esp] = true; if (attrape) D.capt[esp] = true; }
+const ORDRE_DEX = ['boulon','boulonar','brindille','sylvebranche','etincel','volturion','rouillard','rouillatank','voltmouche','voltfrelon','poussebot','arbobot','ferrox','ronceau','cumulo','lumen','sylvatek'];
+async function menuRobodex(){
+  const vus = ORDRE_DEX.filter(e=> (D.vus || {})[e]).length, pris = ORDRE_DEX.filter(e=> (D.capt || {})[e]).length;
+  const i = await demander(ORDRE_DEX.map((e, n)=>{
+    const vu = (D.vus || {})[e], pr = (D.capt || {})[e];
+    return { html: '<div class="ligneRobot"><img src="' + urlRobot(e) + '" style="' + (vu ? '' : 'filter:brightness(0);opacity:.35') + '"><div class="col">' +
+      String(n + 1).padStart(3, '0') + ' ' + (vu ? ESPECES[e].nom : '?????') + (pr ? ' <small style="display:inline;color:#d84a3a">●</small>' : '') +
+      '<small>' + (vu ? ESPECES[e].type : '') + '</small></div></div>', off: !vu };
+  }), { large:true, haut:true, titre: 'Robodex · vus ' + vus + ' · attrapés ' + pris + ' / ' + ORDRE_DEX.length });
+  if (i < 0) return;
+  const e = ESPECES[ORDRE_DEX[i]];
+  const ou = Object.values(ZONES).filter(z=> z.rencontres && (z.rencontres.liste.concat(z.rencontres.nuit || [])).some(l=> l[0] === ORDRE_DEX[i])).map(z=> z.nom + ((z.rencontres.nuit || []).some(l=> l[0] === ORDRE_DEX[i]) && !z.rencontres.liste.some(l=> l[0] === ORDRE_DEX[i]) ? ' (la nuit)' : ''));
+  await parle([e.nom + ' — type ' + e.type + '.', ou.length ? 'On le trouve : ' + ou.join(', ') + '.' : (e.evo ? 'Il évolue au niveau ' + e.evo[1] + '.' : 'On ne le trouve pas dans les hautes herbes.')]);
+}
+async function carteDresseur(){
+  const badges = D.drapeaux.volta ? 'Badge Éclair' : 'aucun';
+  const pris = ORDRE_DEX.filter(e=> (D.capt || {})[e]).length;
+  await parle(['CARTE DE DRESSEUR', 'Crédits : ' + (D.argent || 0) + ' · Robodex : ' + pris + ' attrapés.', 'Badges : ' + badges + '.']);
+}
+
+/* ---------- Les arbres à baies : une baie par jour ---------- */
+function aujourdhui(){ const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+async function cueillirBaie(id){
+  D.baies = D.baies || {};
+  if (D.baies[id] === aujourdhui()){ await parle('Plus aucune baie mûre. Elles repoussent demain.'); return; }
+  D.baies[id] = aujourdhui(); donner('baie', 1); sauver();
+  await parle(['Tu secoues l\'arbre…', 'Une Baie tombe ! Tu la ramasses.']);
+}
+
+/* ---------- La réserve (au centre de soin) : au-delà de 6 robots, ils y vont ---------- */
+async function gererReserve(){
+  D.reserve = D.reserve || [];
+  for (;;){
+    const c = await demander(['Déposer un robot', 'Reprendre un robot', 'Fini'], { haut:true, titre:'Réserve · ' + D.reserve.length + ' robot' + (D.reserve.length > 1 ? 's' : '') });
+    if (c === 0){
+      if (D.equipe.length <= 1){ await parle('Il te faut au moins un robot avec toi.'); continue; }
+      const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r) })), { large:true, haut:true, titre:'Déposer qui ?' });
+      if (i >= 0){ const r = D.equipe.splice(i, 1)[0]; D.reserve.push(r); sauver(); await parle(nomR(r) + ' part dans la réserve.'); }
+    } else if (c === 1){
+      if (!D.reserve.length){ await parle('La réserve est vide.'); continue; }
+      if (D.equipe.length >= 6){ await parle('Ton équipe est complète. Dépose d\'abord un robot.'); continue; }
+      const i = await demander(D.reserve.map(r=> ({ html: ligneRobot(r) })), { large:true, haut:true, titre:'Reprendre qui ?' });
+      if (i >= 0){ const r = D.reserve.splice(i, 1)[0]; completerRobot(r); r.pv = stats(r).pvMax; r.pvAff = r.pv; r.statut = null; r.att.forEach(a=> r.pp[a] = ATTAQUES[a].pp); D.equipe.push(r); sauver(); await parle(nomR(r) + ' rejoint ton équipe, en pleine forme.'); }
+    } else return;
+  }
+}
+
+/* ---------- Apprendre une attaque : s'il en a déjà 4, on choisit laquelle oublier ---------- */
+async function apprendre(r, a){
+  completerRobot(r);
+  if (r.att.includes(a)) return;
+  if (r.att.length < 4){ r.att.push(a); r.pp[a] = ATTAQUES[a].pp; await parle(nomR(r) + ' apprend ' + ATTAQUES[a].nom + ' !'); return; }
+  const nouvelle = ATTAQUES[a];
+  await parle([nomR(r) + ' veut apprendre ' + nouvelle.nom + ' (' + nouvelle.type + (nouvelle.puis ? ', puissance ' + nouvelle.puis : ', soutien') + ').', 'Mais il connaît déjà 4 attaques.']);
+  const i = await demander(r.att.map(x=> ({ html: ATTAQUES[x].nom + '<small>' + ATTAQUES[x].type + (ATTAQUES[x].puis ? ' · ' + ATTAQUES[x].puis : ' · soutien') + '</small>' })).concat([{ html:'Ne pas apprendre ' + nouvelle.nom }]),
+    { large:true, haut:true, titre:'Oublier quelle attaque ?', sansRetour:true });
+  if (i < 0 || i >= 4){ await parle(nomR(r) + ' n\'apprend pas ' + nouvelle.nom + '.'); return; }
+  const vieille = r.att[i]; r.att[i] = a; delete r.pp[vieille]; r.pp[a] = nouvelle.pp;
+  await parle(['1, 2, et… hop !', nomR(r) + ' oublie ' + ATTAQUES[vieille].nom + ' et apprend ' + nouvelle.nom + ' !']);
+}
+
+/* ---------- Kael, le rival : il prend toujours le robot qui bat le tien ---------- */
+const CONTRE = { boulon:'etincel', brindille:'boulon', etincel:'brindille' };
+const EVOLUE = { boulon:'boulonar', brindille:'sylvebranche', etincel:'volturion' };
+function kaelPnj(x, y, dir){ const p = nouveauPerso(x, y, 'kael', dir); p.def = { id:'kael-scene' }; p.ox = x; p.oy = y; p.prochainPas = Infinity; return p; }
+async function kaelArrive(x, y, versDir, pas){
+  const k = kaelPnj(x, y, versDir); zone.pnjVivants.push(k); majPersonnages();
+  for (let i = 0; i < pas; i++){ if (!avancer(k, versDir, false)) break; while (k.t < 1) await prochaineImage(); }
+  return k;
+}
+function kaelPart(k){ zone.pnjVivants.splice(zone.pnjVivants.indexOf(k), 1); majPersonnages(); }
+async function duelKael(etape, robots, avant, apresGagne, apresPerdu, gain){
+  await parle(avant);
+  const ok = await combattre(robots.map(([e, n])=> nouveauRobot(e, n)), { nom:'Kael' });
+  D.drapeaux['kael' + etape] = true;
+  if (ok){ donner('argent', gain); await parle(apresGagne.concat(['Tu reçois ' + gain + ' crédits.'])); }
+  else await parle(apresPerdu);
+  sauver();
+  return ok;
+}
+async function entreeBourg(venantDe){
+  if (venantDe !== 'labo' || !D.drapeaux.starter || D.drapeaux.kael1) return;
+  const mien = D.drapeaux.starter, sien = CONTRE[mien];
+  const k = await kaelArrive(joueur.cx, joueur.cy + 4, 'haut', 3);
+  joueur.dir = 'bas';
+  await duelKael(1, [[sien, 5]],
+    ['??? : Hé, toi ! C\'est toi qui viens d\'avoir un robot chez Cassis ?', 'Moi, c\'est Kael. J\'en ai pris un aussi… celui qui bat le tien. Montre-moi ce que tu vaux !'],
+    ['Kael : Pff… Coup de chance. La prochaine fois, je t\'écrase.'], ['Kael : Ha ! Trop facile. Entraîne-toi, tu en as besoin.'], 300);
+  if (zone.id === 'bourg'){ await parle('Kael s\'éloigne en courant vers le nord.'); kaelPart(k); }
+}
+async function entreeForet(){
+  if (!D.drapeaux.kael1 || D.drapeaux.kael2 || D.drapeaux.gardien) return;
+  const sien = CONTRE[D.drapeaux.starter] || 'boulon';
+  const k = await kaelArrive(joueur.cx, joueur.cy - 5, 'bas', 3);
+  joueur.dir = 'haut';
+  await duelKael(2, [['ferrox', 10], [sien, 11]],
+    ['Kael : Encore toi ? Ce vieux robot couvert de mousse ne veut même pas bouger pour moi.', 'Il paraît qu\'il faut trois types de robots… Moi, je préfère la force. En garde !'],
+    ['Kael : Grr… Ok, ok. Tu progresses.', 'Ce gardien… si tu le réveilles, je veux le voir.'], ['Kael : Tu vois ? La force, rien d\'autre.'], 600);
+  if (zone.id === 'foret'){ kaelPart(k); }
+}
+async function entreeVille(){
+  if (!D.drapeaux.volta || D.drapeaux.kael3) return;
+  const sien = EVOLUE[CONTRE[D.drapeaux.starter] || 'boulon'];
+  const k = await kaelArrive(joueur.cx, joueur.cy - 5, 'bas', 3);
+  joueur.dir = 'haut';
+  await duelKael(3, [['cumulo', 17], ['rouillatank', 17], [sien, 19]],
+    ['Kael : Alors c\'est vrai, tu as battu Volta…', 'Moi aussi, je veux ce badge. Mais d\'abord, je veux te battre, toi. Pour de vrai, cette fois !'],
+    ['Kael : … Je n\'y crois pas.', 'Tu es vraiment fort. Un jour, on se reverra, et ce jour-là, je gagnerai.'], ['Kael : Enfin ! Je savais que j\'étais le meilleur.'], 1200);
+  if (zone.id === 'ville'){ kaelPart(k); }
+}
+
 async function menuEquipe(enCombat){
   if (!D.equipe.length){ await parle('Tu n\'as pas encore de robot.'); return -1; }
   for (;;){
@@ -1338,6 +1489,8 @@ async function menuSac(enCombat){
 async function utiliserSoin(r, quoi){
   const ob = OBJETS[quoi], m = stats(r).pvMax, avant = r.pv;
   D.sac[quoi]--;
+  if (ob.statut){ const st = r.statut; r.statut = null; sauver(); if (combat) combat.infosSales = true; await parle(nomR(r) + (st ? ' n\'est plus ' + NOMS_STATUTS[st] + '.' : ' va très bien.')); return; }
+  if (ob.pp){ completerRobot(r); r.att.forEach(a=> r.pp[a] = Math.min(ATTAQUES[a].pp, r.pp[a] + ob.pp)); sauver(); await parle('Les attaques de ' + nomR(r) + ' retrouvent de l\'énergie.'); return; }
   if (ob.rappel) r.pv = Math.ceil(m / 2); else r.pv = Math.min(m, r.pv + ob.soin);
   if (!combat) r.pvAff = r.pv;
   sauver();
@@ -1347,7 +1500,11 @@ async function utiliserSoin(r, quoi){
 
 /* ---------- Ville-Haute : centre de soin, boutique, le gardien du bois ---------- */
 async function soignerAuCentre(){
-  await parle('Iris : Bienvenue au Centre de soin ! Je m\'occupe de tes robots.');
+  await parle('Iris : Bienvenue au Centre de soin !');
+  const choix = await question('Que veux-tu faire ?', ['Soigner mes robots', 'Gérer la réserve', 'Rien, merci']);
+  if (choix === 1){ await gererReserve(); return; }
+  if (choix !== 0){ await parle('Iris : À bientôt !'); return; }
+  await parle('Iris : Je m\'occupe de tes robots.');
   const f = document.getElementById('flash'); for (let i = 0; i < 3; i++){ f.style.opacity = '0.8'; await attendre(110); f.style.opacity = '0'; await attendre(110); }
   soignerEquipe(); D.soin = { zone:'centre', x:4, y:5 }; sauver();
   await parle(['Voilà, ils sont en pleine forme !', 'Si tu perds un combat, tu reviendras ici.']);
@@ -1398,9 +1555,10 @@ function majInfos(){
     return '<div class="barre"><i class="' + cl + '" style="width:' + (k * 100).toFixed(1) + '%"></i></div>'; };
   infoE.style.display = combat.montrerE ? 'block' : 'none';
   infoJ.style.display = combat.montrerJ ? 'block' : 'none';
-  infoE.innerHTML = '<div class="nom"><span>' + nomR(e) + '</span><span>Nv' + e.niv + '</span></div>' + barre(e);
+  const badge = (r)=> r.statut ? ' <span style="background:' + ({para:'#e0b000',poison:'#9040c0',sommeil:'#708090'})[r.statut] + ';color:#fff;border-radius:4px;padding:0 4px;font-size:.75em">' + COURTS_STATUTS[r.statut] + '</span>' : '';
+  infoE.innerHTML = '<div class="nom"><span>' + nomR(e) + badge(e) + '</span><span>Nv' + e.niv + '</span></div>' + barre(e);
   const xp0 = j.niv ** 3, xp1 = (j.niv + 1) ** 3, kx = Math.max(0, Math.min(1, (j.xp - xp0) / (xp1 - xp0)));
-  infoJ.innerHTML = '<div class="nom"><span>' + nomR(j) + '</span><span>Nv' + j.niv + '</span></div>' + barre(j) +
+  infoJ.innerHTML = '<div class="nom"><span>' + nomR(j) + badge(j) + '</span><span>Nv' + j.niv + '</span></div>' + barre(j) +
     '<div class="pvtxt">' + Math.ceil(j.pvAff) + ' / ' + stats(j).pvMax + '</div><div class="xp"><i style="width:' + (kx * 100).toFixed(1) + '%"></i></div>';
 }
 /* les barres de PV descendent doucement ; on attend qu'elles soient arrivées */
@@ -1420,7 +1578,7 @@ async function attendreBarres(){ while (combat && (combat.ennemi.pvAff !== comba
 function anim(type, duree, extra){ return new Promise(r=>{ combat.fx = Object.assign({ type, debut:performance.now(), duree, fin:r }, extra || {}); }); }
 
 function lancerRencontre(){
-  const liste = zone.rencontres.liste, total = liste.reduce((s, l)=> s + l[3], 0);
+  const liste = (estNuit() && zone.rencontres.nuit) || zone.rencontres.liste, total = liste.reduce((s, l)=> s + l[3], 0);
   let k = Math.random() * total, choix = liste[0];
   for (const l of liste){ if ((k -= l[3]) < 0){ choix = l; break; } }
   const niv = choix[1] + Math.floor(Math.random() * (choix[2] - choix[1] + 1));
@@ -1440,7 +1598,8 @@ async function combattre(ennemis, dresseur, opts){
     await flashEntree();
     mode = 'combat';
     combat = { ennemis, idx:0, ennemi:ennemis[0], joueur:premierVivant(), dresseur, fx:null, montrerE:false, montrerJ:false,
-               ennemiVu:true, joueurVu:true, entree:performance.now(), participants:new Set() };
+               ennemiVu:true, joueurVu:true, entree:performance.now(), participants:new Set(), mods:new Map() };
+    ennemis.forEach(completerRobot); noterVu(ennemis[0].esp);
     combat.participants.add(combat.joueur);
     nomZoneEl.style.display = 'none';
     await attendre(450);
@@ -1463,18 +1622,20 @@ async function choisirAction(){
   for (;;){
     const c = await demander(['ATTAQUE', 'SAC', 'ÉQUIPE', 'FUITE'], { cols:2, sansRetour:true });
     if (c === 0){
-      const j = combat.joueur;
-      const a = await demander(j.att.map(id=> ({ html: ATTAQUES[id].nom + '<small>' + ATTAQUES[id].type + ' · ' + ATTAQUES[id].puis + '</small>' })), { cols:2, large:true });
+      const j = completerRobot(combat.joueur);
+      if (j.att.every(id=> j.pp[id] <= 0)){ await parle(nomR(j) + ' n\'a plus d\'énergie pour ses attaques ! Il se lance de toutes ses forces.'); return { type:'attaque', id:'lutte' }; }
+      const a = await demander(j.att.map(id=> ({ off: j.pp[id] <= 0,
+        html: ATTAQUES[id].nom + '<small>' + ATTAQUES[id].type + ' · ' + (ATTAQUES[id].puis || 'soutien') + ' · PP ' + j.pp[id] + '/' + ATTAQUES[id].pp + '</small>' })), { cols:2, large:true });
       if (a >= 0) return { type:'attaque', id:j.att[a] };
     } else if (c === 1){
       const quoi = await menuSac(true);
       if (!quoi) continue;
       const ob = OBJETS[quoi];
       if (ob.capture && combat.dresseur){ await parle('On ne capture pas le robot d\'un autre dresseur !'); continue; }
-      if (ob.capture && D.equipe.length >= 6){ await parle('Ton équipe est complète (6 robots).'); continue; }
       if (ob.capture) return { type:'objet', quoi };
       // soin : sur qui ?
-      const cibles = D.equipe.map(r=> ({ html: ligneRobot(r), off: ob.rappel ? r.pv > 0 : (r.pv <= 0 || r.pv >= stats(r).pvMax) }));
+      const utile = (r)=> ob.rappel ? r.pv <= 0 : ob.statut ? (r.pv > 0 && !!r.statut) : ob.pp ? r.pv > 0 : (r.pv > 0 && r.pv < stats(r).pvMax);
+      const cibles = D.equipe.map(r=> ({ html: ligneRobot(r), off: !utile(r) }));
       if (cibles.every(c=> c.off)){ await parle('Personne n\'en a besoin.'); continue; }
       const k = await demander(cibles, { large:true, haut:true, titre:'Sur qui ?' });
       if (k < 0) continue;
@@ -1492,37 +1653,99 @@ async function choisirAction(){
     }
   }
 }
+/* ---------- Modificateurs du combat (Blindage, Rugissement…) : -6 à +6, remis à zéro quand le robot sort ---------- */
+function mods(r){ if (!combat.mods.has(r)) combat.mods.set(r, { att:0, def:0, vit:0 }); return combat.mods.get(r); }
+const facteur = (n)=> n >= 0 ? (2 + n) / 2 : 2 / (2 - n);
+function statCombat(r, k){ let v = stats(r)[k] * facteur(mods(r)[k]); if (k === 'vit' && r.statut === 'para') v /= 2; return v; }
 function degats(att, def, id){
-  const a = ATTAQUES[id], sa = stats(att), sd = stats(def);
-  let d = Math.floor(((2 * att.niv / 5 + 2) * a.puis * sa.att / sd.def) / 50) + 2;
+  const a = ATTAQUES[id];
+  let d = Math.floor(((2 * att.niv / 5 + 2) * a.puis * statCombat(att, 'att') / statCombat(def, 'def')) / 50) + 2;
   const eff = efficacite(a.type, ESPECES[def.esp].type), meme = a.type === ESPECES[att.esp].type ? 1.25 : 1;
-  d = Math.max(1, Math.floor(d * eff * meme * (0.85 + Math.random() * 0.15)));
-  return { d, eff };
+  const crit = Math.random() < 1 / 16;
+  d = Math.max(1, Math.floor(d * eff * meme * (crit ? 1.5 : 1) * (0.85 + Math.random() * 0.15)));
+  return { d, eff, crit };
+}
+const leNom = (r, estJ)=> estJ || combat.dresseur ? nomR(r) : 'Le ' + nomR(r) + ' sauvage';
+const NOMS_STATS = { att:'L\'attaque', def:'La défense', vit:'La vitesse' };
+async function changerStat(r, estJ, k, n){
+  const m = mods(r), avant = m[k]; m[k] = Math.max(-6, Math.min(6, m[k] + n));
+  if (m[k] === avant){ await parle('Rien ne se passe… ' + NOMS_STATS[k].toLowerCase() + ' ne peut plus changer.'); return; }
+  await parle(NOMS_STATS[k] + ' de ' + (estJ || combat.dresseur ? nomR(r) : nomR(r) + ' sauvage') + (n > 0 ? ' augmente !' : ' baisse !'));
+}
+async function poserStatut(cible, estJcible, st){
+  if (cible.pv <= 0 || cible.statut) return false;
+  cible.statut = st; if (st === 'sommeil') cible.dodo = 1 + Math.floor(Math.random() * 3);
+  combat.infosSales = true;
+  await parle(leNom(cible, estJcible) + ' est ' + NOMS_STATUTS[st] + ' !');
+  return true;
 }
 async function attaquer(qui, cible, id, estJoueur){
   const a = ATTAQUES[id];
-  await parle((estJoueur ? '' : (combat.dresseur ? '' : 'Le ' )) + nomR(qui) + (estJoueur || combat.dresseur ? '' : ' sauvage') + ' utilise ' + a.nom + ' !');
+  completerRobot(qui);
+  // avant d'agir : sommeil, paralysie
+  if (qui.statut === 'sommeil'){
+    if (--qui.dodo > 0){ await parle(leNom(qui, estJoueur) + ' dort profondément…'); return; }
+    qui.statut = null; combat.infosSales = true; await parle(leNom(qui, estJoueur) + ' se réveille !');
+  }
+  if (qui.statut === 'para' && Math.random() < 0.25){ await parle(leNom(qui, estJoueur) + ' est paralysé ! Il ne peut pas bouger.'); return; }
+  if (estJoueur && id !== 'lutte') qui.pp[id] = Math.max(0, (qui.pp[id] || 0) - 1);
+  await parle(leNom(qui, estJoueur) + ' utilise ' + a.nom + ' !');
   await anim(estJoueur ? 'elanJ' : 'elanE', 220);
   if (Math.random() * 100 >= a.prec){ await parle('Mais ça rate !'); return; }
-  const { d, eff } = degats(qui, cible, id);
+  // attaques de soutien
+  if (!a.puis){
+    if (a.soi){ await changerStat(qui, estJoueur, a.soi[0], a.soi[1]); return; }
+    if (a.baisse){ await anim(estJoueur ? 'toucheE' : 'toucheJ', 260); await changerStat(cible, !estJoueur, a.baisse[0], -a.baisse[1]); return; }
+    if (a.soin){ const m = stats(qui).pvMax; if (qui.pv >= m){ await parle('Mais ses PV sont déjà au maximum.'); return; } qui.pv = Math.min(m, qui.pv + Math.ceil(m * a.soin)); await attendreBarres(); await parle(leNom(qui, estJoueur) + ' se régénère !'); return; }
+    if (a.statut){ if (!(await poserStatut(cible, !estJoueur, a.statut[0]))) await parle('Mais ça n\'a aucun effet.'); return; }
+    return;
+  }
+  const { d, eff, crit } = degats(qui, cible, id);
   await anim(estJoueur ? 'toucheE' : 'toucheJ', 360);
   cible.pv = Math.max(0, cible.pv - d);
   await attendreBarres();
+  if (crit) await parle('Coup critique !');
   if (eff > 1) await parle('C\'est super efficace !');
   else if (eff < 1) await parle('Ce n\'est pas très efficace…');
+  // effets secondaires
+  if (cible.pv > 0 && a.statut && Math.random() < a.statut[1]) await poserStatut(cible, !estJoueur, a.statut[0]);
+  if (cible.pv > 0 && a.baisse && Math.random() < a.baisse[1]) await changerStat(cible, !estJoueur, a.baisse[0], -1);
 }
-/* un tour : rend 'gagne', 'perdu', 'fuite' ou rien si le combat continue */
+/* l'adversaire choisit : pas d'attaque de statut sur un robot déjà touché, pas de soin à pleine vie */
+function choixEnnemi(e, j){
+  const possibles = e.att.filter(id=>{ const a = ATTAQUES[id];
+    if (!a.puis && a.statut && j.statut) return false;
+    if (!a.puis && a.soin && e.pv > stats(e).pvMax * 0.6) return false;
+    if (!a.puis && a.soi && mods(e)[a.soi[0]] >= 2) return false;
+    return true; });
+  const l = possibles.length ? possibles : e.att;
+  // les dresseurs préfèrent ce qui fait mal
+  if (combat.dresseur && Math.random() < 0.5){ let best = l[0], m = -1; l.forEach(id=>{ const a = ATTAQUES[id]; const v = a.puis * efficacite(a.type, ESPECES[j.esp].type); if (v > m){ m = v; best = id; } }); return best; }
+  return l[Math.floor(Math.random() * l.length)];
+}
+/* fin du tour : le poison ronge */
+async function finDeTour(){
+  for (const [r, estJ] of [[combat.joueur, true], [combat.ennemi, false]]){
+    if (r.pv > 0 && r.statut === 'poison'){
+      r.pv = Math.max(0, r.pv - Math.max(1, Math.floor(stats(r).pvMax / 8)));
+      await attendreBarres(); await parle(leNom(r, estJ) + ' souffre du poison !');
+      const fin = await verifierKO(); if (fin !== undefined) return fin;
+    }
+  }
+}
 async function jouerTour(action){
   const j = combat.joueur, e = combat.ennemi;
-  const attE = e.att[Math.floor(Math.random() * e.att.length)];
+  const attE = choixEnnemi(e, j);
   if (action.type === 'fuite'){ await parle('Tu prends la fuite !'); return 'fuite'; }
   if (action.type === 'changer'){
     await parle('Reviens, ' + nomR(j) + ' !');
+    combat.mods.delete(j);
     combat.joueur = action.robot; combat.participants.add(action.robot); combat.infosSales = true;
     await anim('entreeJ', 300);
     await parle('Vas-y, ' + nomR(action.robot) + ' !');
     await attaquer(e, combat.joueur, attE, false);
-    return await verifierKO();
+    const fin = await verifierKO(); if (fin !== undefined) return fin;
+    return await finDeTour();
   }
   if (action.type === 'objet'){
     if (OBJETS[action.quoi].capture){
@@ -1534,10 +1757,11 @@ async function jouerTour(action){
       await utiliserSoin(action.robot, action.quoi);
     }
     await attaquer(e, j, attE, false);
-    return await verifierKO();
+    const fin = await verifierKO(); if (fin !== undefined) return fin;
+    return await finDeTour();
   }
   // deux attaques : le plus rapide frappe en premier
-  const sj = stats(j).vit, se = stats(e).vit;
+  const sj = statCombat(j, 'vit'), se = statCombat(e, 'vit');
   const joueurDabord = sj > se || (sj === se && Math.random() < 0.5);
   const ordre = joueurDabord ? [[j, e, action.id, true], [e, j, attE, false]] : [[e, j, attE, false], [j, e, action.id, true]];
   for (const [qui, cible, id, estJ] of ordre){
@@ -1546,6 +1770,7 @@ async function jouerTour(action){
     if (fin !== undefined) return fin;
     if (qui.pv <= 0 || cible.pv <= 0) return;   // un robot vient d'être remplacé : le tour s'arrête là
   }
+  return await finDeTour();
 }
 /* après chaque coup : robot hors service ? remplaçant ? fin du combat ? */
 async function verifierKO(){
@@ -1555,7 +1780,7 @@ async function verifierKO(){
     await parle((combat.dresseur ? '' : 'Le ') + nomR(e) + (combat.dresseur ? '' : ' sauvage') + ' est hors service !');
     await gagnerXP(e);
     if (combat.dresseur && combat.idx < combat.ennemis.length - 1){
-      combat.idx++; combat.ennemi = combat.ennemis[combat.idx]; combat.ennemiVu = true;
+      combat.idx++; combat.ennemi = combat.ennemis[combat.idx]; combat.ennemiVu = true; noterVu(combat.ennemi.esp);
       await anim('entreeE', 350); combat.montrerE = true; combat.infosSales = true;
       await parle(combat.dresseur.nom + ' envoie ' + nomR(combat.ennemi) + ' !');
       return null;
@@ -1595,9 +1820,7 @@ async function gagnerXP(vaincu){
       await parle(nomR(r) + ' passe au niveau ' + r.niv + ' !');
       for (const [n, a] of ESPECES[r.esp].appris){
         if (n !== r.niv || r.att.includes(a)) continue;
-        if (r.att.length >= 4) r.att.shift();
-        r.att.push(a);
-        await parle(nomR(r) + ' apprend ' + ATTAQUES[a].nom + ' !');
+        await apprendre(r, a);
       }
       const evo = ESPECES[r.esp].evo;
       if (evo && r.niv >= evo[1]) await evoluer(r, evo[0]);
@@ -1610,15 +1833,16 @@ async function lancerCapsule(force){
   await anim('lancer', 450);
   combat.ennemiVu = false;
   await anim('aspire', 250);
-  const chance = Math.min(0.95, ESPECES[e.esp].taux * (force || 1) * (1 - 0.7 * e.pv / m) + 0.05);
+  const chance = Math.min(0.95, ESPECES[e.esp].taux * (force || 1) * (e.statut ? 1.5 : 1) * (1 - 0.7 * e.pv / m) + 0.05);
   const pris = Math.random() < chance;
   const secousses = pris ? 3 : Math.floor(Math.random() * 3);
   for (let i = 0; i < secousses; i++){ await anim('secousse', 420); await attendre(160); }
   if (pris){
     await anim('pris', 300);
     await parle('Et hop ! ' + nomR(e) + ' est capturé !');
-    e.pvAff = e.pv; D.equipe.push(e); combat.fx = null;
-    await parle(nomR(e) + ' rejoint ton équipe.');
+    e.pvAff = e.pv; combat.fx = null; noterVu(e.esp, true);
+    if (D.equipe.length < 6){ D.equipe.push(e); await parle(nomR(e) + ' rejoint ton équipe.'); }
+    else { (D.reserve = D.reserve || []).push(e); await parle([nomR(e) + ' est envoyé dans la réserve.', 'Tu pourras le reprendre au centre de soin.']); }
     return true;
   }
   combat.ennemiVu = true; combat.fx = null;
@@ -1700,7 +1924,8 @@ async function evoluer(r, vers){
   const f = document.getElementById('flash');
   for (let i = 0; i < 6; i++){ f.style.opacity = '0.95'; await attendre(70 + i * 15); f.style.opacity = '0'; await attendre(70 + i * 15); }
   const m0 = stats(r).pvMax; r.esp = vers; const m1 = stats(r).pvMax; r.pv = Math.max(1, r.pv + (m1 - m0)); r.pvAff = r.pv;
-  ESPECES[vers].appris.forEach(([n, a])=>{ if (n <= r.niv && !r.att.includes(a)){ if (r.att.length >= 4) r.att.shift(); r.att.push(a); } });
+  noterVu(vers, true);
+  for (const [n, a] of ESPECES[vers].appris) if (n === r.niv && !r.att.includes(a)) await apprendre(r, a);
   if (dejaJoueur) combat.infosSales = true;
   await parle(avantNom + ' est devenu ' + ESPECES[vers].nom + ' !');
 }
@@ -1768,14 +1993,32 @@ function dessinerMonde(temps){
   personnages.forEach(p=>{
     const pos = positionPixel(p), sx = Math.round(pos.x) - camX, sy = Math.round(pos.y) - camY;
     const enMarche = p.t < 1, pose = enMarche && p.t < 0.5 ? (p.pied ? 1 : 2) : 0;
+    const hd = PERSO_HD[p.coul + ':' + p.dir];
     objets.push({ y:pos.y + T, f:()=>{
       ctx.drawImage(p.sprites.ombre, sx, sy + 12);
-      ctx.drawImage(p.sprites[p.dir][pose], sx, sy - 6);
+      if (hd){
+        /* personnage dessiné : 1,6 case de haut, les pieds sur la case ; il rebondit un peu en marchant */
+        const h = T * 1.6, w = hd.width * h / hd.height, bond = enMarche ? Math.abs(Math.sin(p.t * Math.PI)) * 1.5 : 0;
+        ctx.imageSmoothingEnabled = true; ctx.drawImage(hd, sx + (T - w) / 2, sy + T + 1 - h - bond, w, h); ctx.imageSmoothingEnabled = false;
+      } else ctx.drawImage(p.sprites[p.dir][pose], sx, sy - 6);
       const ty = Math.round(pos.y / T), tx = Math.round(pos.x / T);
       if (tuile(tx, ty) === '"' && (!enMarche || p.t > 0.5)) ctx.drawImage(TUILES.hauteDessus, tx * T - camX, ty * T - camY);
     }});
   });
   objets.sort((a, b)=> a.y - b.y).forEach(o=> o.f());
+  /* la nuit (20 h – 6 h, heure du téléphone) : le dehors s'assombrit, les lampadaires éclairent */
+  if (zone.exterieur && estNuit()){
+    ctx.fillStyle = 'rgba(16,24,70,0.42)'; ctx.fillRect(0, 0, LARG, HAUT);
+    ctx.globalCompositeOperation = 'lighter';
+    zone.decors.forEach(d=>{ if (d.d !== 'lampadaire') return;
+      const x = d.x * T + T / 2 - camX, y = d.y * T - T * 0.9 - camY, g = ctx.createRadialGradient(x, y, 1, x, y, T * 2.2);
+      g.addColorStop(0, 'rgba(255,220,120,0.55)'); g.addColorStop(1, 'rgba(255,220,120,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - T * 2.2, y - T * 2.2, T * 4.4, T * 4.4);
+      const s2 = ctx.createRadialGradient(x, d.y * T + T - camY, 1, x, d.y * T + T - camY, T * 1.6);
+      s2.addColorStop(0, 'rgba(255,210,110,0.35)'); s2.addColorStop(1, 'rgba(255,210,110,0)');
+      ctx.fillStyle = s2; ctx.fillRect(x - T * 1.6, d.y * T + T - camY - T * 1.6, T * 3.2, T * 3.2); });
+    ctx.globalCompositeOperation = 'source-over';
+  }
   if (zone.sombre){ ctx.fillStyle = 'rgba(20,40,60,0.18)'; ctx.fillRect(0, 0, LARG, HAUT);
     // les lucioles
     for (let i = 0; i < 14; i++){ const r = hasard(i * 97 + 5), bx = r() * zone.L * T, by = r() * zone.H * T, ph = r() * 6;
@@ -1838,7 +2081,8 @@ function preparerTuilesEnPlus(){
 }
 function demarrerPartie(){
   Object.values(ZONES).forEach(z=>{ if (z.pret) z.pnjVivants.forEach(p=>{ p.cx = p.vx = p.ox; p.cy = p.vy = p.oy; p.t = 1; p.dir = p.def.dir || 'bas'; }); });
-  D.equipe.forEach(r=>{ r.pvAff = r.pv; });
+  D.equipe.forEach(r=>{ completerRobot(r); r.pvAff = r.pv; }); (D.reserve = D.reserve || []).forEach(completerRobot);
+  D.vus = D.vus || {}; D.capt = D.capt || {}; D.equipe.forEach(r=> noterVu(r.esp, true));
   joueur = joueur || nouveauPerso(0, 0, 'joueur', 'bas');
   entrerZone(D.zone, D.x, D.y, D.dir);
   if (D.nouvelle){

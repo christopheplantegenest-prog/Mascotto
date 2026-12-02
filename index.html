@@ -1676,7 +1676,7 @@ try { db.enablePersistence({ synchronizeTabs: true }).catch(function(e){ try { w
         <div class="brand">Masc<span>otto</span></div>
         <button class="icon-btn" id="editHubBtn" title="Édition" style="width:24px; height:24px; font-size:12px;">✏️</button>
         <button class="icon-btn" id="bibleBtn" title="Bible du jeu" style="width:24px; height:24px; font-size:12px;">📖</button>
-        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v839</span>
+        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v840</span>
       </div>
       <!-- v731 : ⚙️ rejoint la ligne de la marque, à côté de l'heure. -->
       <div style="display:flex; align-items:center; gap:8px;">
@@ -13519,6 +13519,67 @@ async function poserPlancheExplorateurDecor(i){
   showToast(pl.items.length + ' éléments rangés dans le mini-jeu ✅ Rouvre-le pour les voir.');
   return true;
 }
+/* v840 : les PERSONNAGES du mini-jeu, chacun en 4 vues (face, dos, gauche, droite) — une rangée par personnage */
+const VUES_PERSO = ['bas', 'haut', 'gauche', 'droite'];
+const PLANCHES_EXPLORATEUR_PERSOS = [
+  { nom:'Les personnages (1)', items:[
+    { id:'joueur', nom:'Le héros', desc:'garçon de 12 ans, casquette rouge à visière blanche, cheveux bruns, veste bleue ouverte sur un t-shirt blanc, pantalon gris foncé, baskets rouges, sac à dos jaune' },
+    { id:'kael', nom:'Kael, le rival', desc:'garçon de 12 ans, cheveux rouges en pétard, veste noire à col montant avec une bande violette, pantalon noir, bottes grises, air arrogant' },
+    { id:'maman', nom:'La mère', desc:'femme souriante, cheveux châtains en queue de cheval, pull rose, jupe longue violette, tablier blanc' },
+    { id:'prof', nom:'Professeure Cassis', desc:'scientifique, cheveux gris courts, lunettes rondes, longue blouse blanche ouverte sur un pull bleu, pantalon gris' },
+    { id:'lou', nom:'Lou', desc:'petit garçon de 8 ans, cheveux blonds, bob vert, t-shirt orange, short violet' },
+    { id:'gaston', nom:'Gaston', desc:'vieil homme aux cheveux et à la moustache blancs, chapeau de paille, gilet brun, pantalon brun, canne' },
+    { id:'leo', nom:'Léo', desc:'garçon de 13 ans, casquette bleue, t-shirt blanc, short bleu, baskets noires' } ] },
+  { nom:'Les personnages (2)', items:[
+    { id:'mira', nom:'Mira', desc:'jeune femme botaniste, cheveux roux longs, chapeau de paille, chemise verte, pantalon brun, panier de plantes au bras' },
+    { id:'rando', nom:'La randonneuse', desc:'jeune femme sportive, bandeau jaune, cheveux noirs, veste rouge, short de randonnée gris, grosses chaussures de marche' },
+    { id:'nina', nom:'Nina', desc:'adolescente dresseuse, cheveux roses en couettes, veste blanche, jupe bleu marine, bottes roses' },
+    { id:'iris', nom:'Iris', desc:'infirmière souriante, cheveux roses, coiffe blanche avec une croix rouge, robe blanche et rose' },
+    { id:'marchand', nom:'Le marchand', desc:'homme jovial, cheveux noirs, casquette verte, tablier vert sur une chemise blanche' },
+    { id:'volta', nom:'Volta, le champion', desc:'champion charismatique, cheveux jaunes en éclair, longue veste noire à bordures jaunes, gants jaunes, bottes noires' } ] },
+];
+function promptPlanchePersos(pl){
+  const n = pl.items.length;
+  return `Dessine UNE SEULE IMAGE : une planche de personnages pour un jeu vidéo, sur fond TRANSPARENT (PNG), en ${n} RANGÉES de 4 dessins (donc ${n * 4} petits dessins), SÉPARÉS PAR DE GRANDS ESPACES VIDES : rien ne se touche, rien ne se chevauche.
+
+Chaque RANGÉE est UN personnage, debout, immobile, dessiné 4 fois, de gauche à droite : 1) DE FACE, 2) DE DOS, 3) DE PROFIL tourné vers la GAUCHE, 4) DE PROFIL tourné vers la DROITE. Les 4 dessins d'une rangée sont exactement le même personnage, même taille, mêmes vêtements, mêmes couleurs.
+
+` + pl.items.map((r, i)=> `Rangée ${i + 1} — ${r.nom.toUpperCase()} : ${r.desc}.`).join('\n') + `
+
+Style : pixel art façon Pokémon Or/Argent version couleur et Pokémon Rubis/Saphir (Game Boy Advance), petits personnages en pied aux proportions trapues (grosse tête, petit corps), gros pixels nets, contour sombre, couleurs vives. TOUS les personnages à la MÊME ÉCHELLE (les enfants un peu plus petits).
+
+LIVRABLE : une seule image, PNG à fond TRANSPARENT. Aucun sol, aucune ombre portée, aucun décor, aucune case dessinée, aucun texte, aucun nom, aucun chiffre.`;
+}
+async function explorateurRefsPersos(){
+  if (!scImagesCol) return {};
+  try { const d = await scImagesCol.doc(CLE_EXPLORATEUR).get(); return (d.exists && d.data().persos) || {}; } catch(e){ return {}; }
+}
+async function explorateurImagesPersos(){
+  const refs = await explorateurRefsPersos(), out = {};
+  for (const [id, ref] of Object.entries(refs)){ const u = await internalizeSceneImage(ref); if (u) out[id] = u; }
+  return out;
+}
+async function poserPlanchePersos(i){
+  const pl = PLANCHES_EXPLORATEUR_PERSOS[i]; if (!pl) return false;
+  const img = await choisirFichierImage();
+  if (!img) return false;
+  const n = pl.items.length * 4, r = decouperGrille(img, n);
+  if (r.erreur){ showToast('Planche refusée : ' + r.erreur + ' (il en faut ' + n + '). Redemande-la à ChatGPT, dessins bien séparés, fond transparent.'); return false; }
+  /* même échelle pour toute la planche : le plus grand dessin fait 96 px de haut */
+  const k = Math.min(1, 96 / Math.max(...r.vues.map(c=> c.height)));
+  const refs = {};
+  for (let j = 0; j < n; j++){
+    const c = r.vues[j], o = document.createElement('canvas');
+    o.width = Math.max(1, Math.round(c.width * k)); o.height = Math.max(1, Math.round(c.height * k));
+    const g = o.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, o.width, o.height);
+    const ref = await externalizeSceneImage(o.toDataURL('image/png'));
+    if (!ref){ showToast('Échec : image non enregistrée'); return false; }
+    refs[pl.items[Math.floor(j / 4)].id + ':' + VUES_PERSO[j % 4]] = ref;
+  }
+  await scImagesCol.doc(CLE_EXPLORATEUR).set({ persos: refs, updatedAt: Date.now() }, { merge:true });
+  showToast(pl.items.length + ' personnages rangés dans le mini-jeu ✅ Rouvre-le pour les voir.');
+  return true;
+}
 function promptPlancheExplorateur(pl){
   const n = pl.robots.length, d = disposerPlanche(n);
   return `Dessine UNE SEULE IMAGE : une planche sur fond TRANSPARENT (PNG) avec ${n} ROBOTS, ${n === 5 ? 'en 2 rangées : 3 en haut, 2 en bas' : 'en ' + d.rangees + ' rangées de ' + d.cols}, dans l'ordre de lecture (de gauche à droite, puis de haut en bas), SÉPARÉS PAR DE GRANDS ESPACES VIDES : rien ne se touche, rien ne se chevauche, chaque robot entier dans sa case.
@@ -14763,9 +14824,19 @@ async function construireBrouillons(){
      Même méthode que les planches de décor : 📤 le prompt part, 📷 la planche revient, le jeu la découpe
      et range chaque robot (même échelle pour toute la planche) ; le mini-jeu les prend à son ouverture. */
   {
-    const faits = await explorateurRefsRobots(), faitsD = await explorateurRefsDecor();
+    const faits = await explorateurRefsRobots(), faitsD = await explorateurRefsDecor(), faitsP = await explorateurRefsPersos();
     let eh = '<div style="font-weight:700; margin:14px 0 6px;">🎮 Explorateur — les images du mini-jeu</div>'
       + '<p class="meta" style="font-size:12px;">Tant qu\'une planche n\'est pas posée, le mini-jeu garde ses dessins en code. Commence par le décor : c\'est ce qu\'on voit le plus.</p>';
+    PLANCHES_EXPLORATEUR_PERSOS.forEach((pl, i)=>{
+      const ok = pl.items.every(r=> VUES_PERSO.every(v=> faitsP[r.id + ':' + v]));
+      const cle = 'explp|' + i;
+      envois[cle] = ()=> ({ texte: promptPlanchePersos(pl), imgs: [] });
+      const gestes = bouton('data-envoi="' + cle + '"', '📤 Envoyer à ChatGPT', !ok) + bouton('data-envoi-copie="' + cle + '"', '📋 Copier') + bouton('data-poser-explp="' + i + '"', ok ? '📷 Reposer la planche' : '📷 Poser la planche');
+      eh += tache(ok, '🧑 ' + esc(pl.nom) + ' : ' + pl.items.map(r=> esc(r.nom)).join(', '),
+        pl.items.length + ' personnages, chacun de face, de dos, de gauche et de droite. Le jeu découpe les ' + (pl.items.length * 4) + ' dessins.',
+        '1. <b>📤 Envoyer à ChatGPT</b>, choisis ChatGPT, envoie.<br>2. Enregistre l\'image qu\'il te donne.<br>3. <b>📷 Poser la planche</b>, puis rouvre le mini-jeu.',
+        gestes, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + gestes + '</div>');
+    });
     PLANCHES_EXPLORATEUR_DECOR.forEach((pl, i)=>{
       const ok = pl.items.every(r=> faitsD[r.id]);
       const cle = 'expld|' + i;
@@ -14877,6 +14948,9 @@ async function construireBrouillons(){
   sur('[data-poser-enplace]', async (b)=>{   // v806
     const [zid, pid] = b.dataset.poserEnplace.split('|');
     if (await poserMeubleEnPlace(zid, pid)) rouvrir();
+  });
+  sur('[data-poser-explp]', async (b)=>{   // v840
+    if (await poserPlanchePersos(+b.dataset.poserExplp)) rouvrir();
   });
   sur('[data-poser-expld]', async (b)=>{   // v839
     if (await poserPlancheExplorateurDecor(+b.dataset.poserExpld)) rouvrir();
