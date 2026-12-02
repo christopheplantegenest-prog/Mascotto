@@ -1,4 +1,4 @@
-const CACHE_NAME = "mascotto-v835";
+const CACHE_NAME = "mascotto-v836";
 const ASSETS = [
   "./",
   "./index.html",
@@ -40,9 +40,11 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  const estLaPage = req.mode === "navigate"
-    || url.pathname.endsWith("/")
-    || url.pathname.endsWith("/index.html");
+  /* v836 : seule la page de Mascotto (la racine du dépôt) passe par la copie du téléphone. Les autres
+     pages du dépôt (les mini-jeux dans leurs dossiers) vont au réseau, sinon elles recevraient Mascotto. */
+  const racine = new URL("./", self.registration.scope).pathname;
+  const estLaPage = url.pathname === racine || url.pathname === racine + "index.html";
+  if (!estLaPage && (req.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith(".html"))) return;
 
   if (estLaPage) {
     /* v746 : la COPIE DU TÉLÉPHONE d'abord. Au retour dans le jeu (Android a vidé la page), on
