@@ -1095,6 +1095,7 @@ document.getElementById('boutonMenu').addEventListener('pointerdown', (e)=>{ e.p
 /* le trajet : une liste de directions, plus ce qu'on fait en arrivant */
 let chemin = [], auBout = null, cheminCourse = false;
 function interactifEn(x, y){
+  if (suiveurEn(x, y)) return true;
   if (persoEn(x, y) || objetEn(x, y)) return true;
   if ((zone.starters || []).some(s=> s.x === x && s.y === y && D.drapeaux.starter !== s.esp)) return true;
   if (tuile(x, y) === 'P' && (zone.panneaux || {})[x + ',' + y]) return true;
@@ -1340,7 +1341,7 @@ function majPersonnages(){ personnages = [joueur].concat(zone.pnjVivants.filter(
 function entrerZone(id, x, y, dir){
   zone = preparerZone(id);
   joueur.cx = joueur.vx = x; joueur.cy = joueur.vy = y; joueur.t = 1; if (dir) joueur.dir = dir;
-  majPersonnages();
+  majPersonnages(); placerSuiveur();
   D.zone = id;
 }
 const fondu = document.getElementById('fondu'), nomZoneEl = document.getElementById('nomZone');
@@ -1368,6 +1369,7 @@ function avancer(p, dir, course){
   const [dx, dy] = DIRS[dir], nx = p.cx + dx, ny = p.cy + dy;
   if (estBloque(nx, ny)) return false;
   p.vx = nx; p.vy = ny; p.t = 0; p.duree = course ? DUREE_COURSE : DUREE_MARCHE; p.pied ^= 1;
+  if (p === joueur) suivreJoueur(p.cx, p.cy, p.duree);
   return true;
 }
 function arriver(p){ p.cx = p.vx; p.cy = p.vy; p.t = 1; }
@@ -1395,6 +1397,7 @@ function majJoueur(dt, maintenant){
     if (joueur.t < 1) return;
     const reste = (joueur.t - 1) * joueur.duree;
     arriver(joueur);
+    if (aChaquePas()){ entree.impulsion = null; chemin = []; auBout = null; return; }
     const surHerbe = tuile(joueur.cx, joueur.cy) === '"';
     if (surHerbe) herbeAgitee.set(joueur.cx + ',' + joueur.cy, maintenant);
     if ((surHerbe || zone.partout) && D.equipe.some(r=> r.pv > 0) && zone.rencontres && Math.random() < zone.rencontres.taux){ entree.impulsion = null; chemin = []; auBout = null; lancerRencontre(); return; }
@@ -1437,6 +1440,7 @@ function interagir(){
   const [dx, dy] = DIRS[joueur.dir], x = joueur.cx + dx, y = joueur.cy + dy;
   const p = persoEn(x, y);
   if (p && p.t >= 1 && p.def){ p.dir = OPPOSE[joueur.dir]; scene(()=> parlerA(p)); return; }
+  if (suiveurEn(x, y)){ suiveur.dir = OPPOSE[joueur.dir]; scene(()=> parlerSuiveur()); return; }
   if (tuile(x, y) === '~' && D.sac.canne && zone.peche){ scene(()=> pecher()); return; }
   const o = objetEn(x, y);
   if (o){ scene(async ()=>{ D.pris[o.id] = true; donner(o.quoi, o.n); sauver(); sfx('ramasse');
@@ -1471,10 +1475,10 @@ async function parlerA(p){
   const r = typeof def.parler === 'function' ? def.parler() : def.parler;
   if (r && typeof r.then === 'function') await r; else await parle(r);
 }
-function soignerEquipe(){ D.equipe.forEach(r=>{ completerRobot(r); r.pv = stats(r).pvMax; r.pvAff = r.pv; r.statut = null; r.att.forEach(a=> r.pp[a] = ATTAQUES[a].pp); }); }
+function soignerEquipe(){ D.equipe.forEach(r=>{ if (estOeuf(r)) return; completerRobot(r); r.pv = stats(r).pvMax; r.pvAff = r.pv; r.statut = null; r.att.forEach(a=> r.pp[a] = ATTAQUES[a].pp); }); }
 async function parlerMaman(){
   if (!D.equipe.length){ await parle(['Maman : Tu es enfin réveillé !', 'La professeure Cassis te cherchait. Son labo est juste à droite, en sortant.']); return; }
-  const fatigues = D.equipe.some(r=> r.pv < stats(r).pvMax);
+  const fatigues = D.equipe.some(r=> !estOeuf(r) && r.pv < stats(r).pvMax);
   if (!fatigues){ await parle(['Maman : Tes robots ont l\'air en pleine forme !', 'Fais attention à toi dans les hautes herbes.']); return; }
   await parle('Maman : Oh, tes robots sont tout abîmés ! Laisse-moi faire…');
   const f = document.getElementById('flash'); for (let i = 0; i < 3; i++){ f.style.opacity = '0.8'; await attendre(110); f.style.opacity = '0'; await attendre(110); }
@@ -1484,7 +1488,7 @@ async function parlerMaman(){
 async function parlerCassis(){
   if (!D.equipe.length){ await parle(['Cassis : Ah, te voilà ! Je suis la professeure Cassis. J\'étudie les robots de la région.',
     'Sur la table, trois robots attendent un dresseur.', 'Boulon (Métal), Brindille (Plante) ou Étincel (Élec) : approche-toi et choisis !']); return; }
-  const vus = new Set(D.equipe.map(r=> r.esp)).size;
+  const vus = new Set(D.equipe.filter(r=> !estOeuf(r)).map(r=> r.esp)).size;
   if (vus >= 4 && !D.drapeaux.cassisCadeau){
     D.drapeaux.cassisCadeau = true; donner('supercapsule', 3); donner('superhuile', 2); sauver();
     await parle(['Cassis : Quatre espèces différentes ! Tu progresses vite.', 'Tiens, 3 Super-Capsules et 2 Super-Huiles. Va voir plus loin, au nord du bois !']); return;
@@ -1501,7 +1505,7 @@ async function choisirStarter(st){
   const r = await question('Choisir ' + e.nom + ', le robot ' + e.type + ' ?');
   if (r !== 0) return;
   D.drapeaux.starter = st.esp;
-  const rob = nouveauRobot(st.esp, 5); D.equipe.push(rob); noterVu(st.esp, true);
+  const rob = nouveauRobot(st.esp, 5); rob.lien = 120; D.equipe.push(rob); noterVu(st.esp, true);
   donner('capsule', 5); donner('huile', 2); sauver();
   await parle(['Tu reçois ' + e.nom + ' !', 'Cassis : Excellent choix ! Tiens, prends aussi 5 Capsules et 2 Huiles.',
     'Les hautes herbes, au nord du bourg, sont pleines de robots sauvages. Bonne exploration !']);
@@ -1511,10 +1515,6 @@ async function choisirStarter(st){
 function barreHtml(r){
   const m = stats(r).pvMax, k = Math.max(0, r.pv / m), cl = k > 0.5 ? '' : (k > 0.2 ? 'moyen' : 'bas');
   return '<div class="barre"><i class="' + cl + '" style="width:' + (k * 100).toFixed(1) + '%"></i></div>';
-}
-function ligneRobot(r){
-  return '<div class="ligneRobot"><img src="' + urlRobot(r.esp, r.brillant) + '"><div class="col"><div>' + nomR(r) + ' <small style="display:inline">Nv' + r.niv + '</small></div>' +
-    barreHtml(r) + '<small>' + (r.pv > 0 ? r.pv + ' / ' + stats(r).pvMax + ' PV' + (r.statut ? ' · ' + NOMS_STATUTS[r.statut] : '') : 'Hors service') + '</small></div></div>';
 }
 async function ouvrirMenuPrincipal(){
   await scene(async ()=>{
@@ -1571,7 +1571,7 @@ async function gererReserve(){
     const c = await demander(['Déposer un robot', 'Reprendre un robot', 'Fini'], { haut:true, titre:'Réserve · ' + D.reserve.length + ' robot' + (D.reserve.length > 1 ? 's' : '') });
     if (c === 0){
       if (D.equipe.length <= 1){ await parle('Il te faut au moins un robot avec toi.'); continue; }
-      const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r) })), { large:true, haut:true, titre:'Déposer qui ?' });
+      const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r), off: estOeuf(r) })), { large:true, haut:true, titre:'Déposer qui ?' });
       if (i >= 0){ const r = D.equipe.splice(i, 1)[0]; D.reserve.push(r); sauver(); await parle(nomR(r) + ' part dans la réserve.'); }
     } else if (c === 1){
       if (!D.reserve.length){ await parle('La réserve est vide.'); continue; }
@@ -1646,21 +1646,9 @@ async function entreeVille(){
   if (zone.id === 'ville'){ kaelPart(k); }
 }
 
-async function menuEquipe(enCombat){
-  if (!D.equipe.length){ await parle('Tu n\'as pas encore de robot.'); return -1; }
-  for (;;){
-    const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r), off: enCombat && (r.pv <= 0 || (combat && r === combat.joueur)) })), { large:true, haut:true, titre: enCombat ? 'Qui envoyer ?' : 'Ton équipe' });
-    if (i < 0) return -1;
-    const r = D.equipe[i];
-    if (enCombat) return i;
-    const c = await demander(['Mettre en tête', 'Attaques', 'Retour'], { haut:true });
-    if (c === 0){ D.equipe.splice(i, 1); D.equipe.unshift(r); sauver(); }
-    else if (c === 1) await parle(r.att.map(a=> ATTAQUES[a].nom + ' : ' + ATTAQUES[a].type + ', puissance ' + ATTAQUES[a].puis + '.'));
-  }
-}
 async function menuSac(enCombat){
   // en combat : seulement ce qui sert en combat (pas les CT, pas les objets rares)
-  const ids = Object.keys(OBJETS).filter(k=> D.sac[k] > 0 && (!enCombat || !(OBJETS[k].ct || OBJETS[k].cle)));
+  const ids = Object.keys(OBJETS).filter(k=> D.sac[k] > 0 && (!enCombat || !(OBJETS[k].ct || OBJETS[k].cle || tenuSeul(OBJETS[k]))));
   if (!ids.length){ await parle(enCombat ? 'Rien d\'utile dans ton sac.' : 'Ton sac est vide.'); return null; }
   const i = await demander(ids.map(k=> ({ html: OBJETS[k].nom + ' <small style="display:inline">× ' + D.sac[k] + '</small><small>' + OBJETS[k].aide + '</small>' })),
     { large:true, haut:true, titre:'Sac · ' + (D.argent || 0) + ' crédits' });
@@ -1670,7 +1658,8 @@ async function menuSac(enCombat){
   if (ob.capture){ await parle('Une Capsule se lance pendant un combat contre un robot sauvage.'); return null; }
   if (ob.ct){ await utiliserCT(quoi); return null; }
   if (ob.cle){ await parle(ob.aide); return null; }
-  const utile = (r)=> ob.rappel ? r.pv <= 0 : ob.statut ? (r.pv > 0 && !!r.statut) : ob.pp ? r.pv > 0 : (r.pv > 0 && r.pv < stats(r).pvMax);
+  if (tenuSeul(ob)){ await donnerATenir(quoi); return null; }
+  const utile = (r)=> !estOeuf(r) && ob.rappel ? r.pv <= 0 : ob.statut ? (r.pv > 0 && !!r.statut) : ob.pp ? r.pv > 0 : (r.pv > 0 && r.pv < stats(r).pvMax);
   const j = await demander(D.equipe.map(r=> ({ html: ligneRobot(r), off: !utile(r) })), { large:true, haut:true, titre: ob.rappel ? 'Remettre debout qui ?' : 'Sur qui ?' });
   if (j < 0) return null;
   await utiliserSoin(D.equipe[j], quoi);
@@ -1716,7 +1705,7 @@ async function ouvrirBoutique(liste){
   }
 }
 async function reveillerGardien(){
-  const types = new Set(D.equipe.map(r=> ESPECES[r.esp].type));
+  const types = new Set(D.equipe.filter(r=> !estOeuf(r)).map(r=> ESPECES[r.esp].type));
   if (!(types.has('Métal') && types.has('Plante') && types.has('Élec'))){
     await parle(D.drapeaux.mira
       ? ['Le vieux robot couvert de mousse bloque le chemin du nord.', 'Son œil clignote plus fort quand tu t\'approches… Il attend quelque chose.']
@@ -1964,7 +1953,7 @@ Object.assign(OBJETS, {
 function peutApprendre(r, ob){ return ob.types === 'tous' || ob.types.includes(ESPECES[r.esp].type); }
 async function utiliserCT(quoi){
   const ob = OBJETS[quoi];
-  const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r), off: !peutApprendre(r, ob) || r.att.includes(ob.ct) })), { large:true, haut:true, titre:'Apprendre ' + ATTAQUES[ob.ct].nom + ' à qui ?' });
+  const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r), off: estOeuf(r) || !peutApprendre(r, ob) || r.att.includes(ob.ct) })), { large:true, haut:true, titre:'Apprendre ' + ATTAQUES[ob.ct].nom + ' à qui ?' });
   if (i < 0) return;
   const r = D.equipe[i], avant = r.att.slice();
   await apprendre(r, ob.ct);
@@ -2133,6 +2122,264 @@ async function entreePort(){
 }
 ORDRE_DEX.length;   // (rien à ajouter au Robodex : les robots de Port-Galet existent déjà)
 
+/* =====================================================================================
+   OBJETS TENUS, ATTACHEMENT, PENSION ET ŒUFS, ROBOT QUI TE SUIT
+   ===================================================================================== */
+/* --- les objets qu'un robot peut tenir pendant les combats --- */
+Object.assign(OBJETS, {
+  restes:      { nom:'Restes', aide:'Tenu : rend un peu de PV à la fin de chaque tour.', tenu:true },
+  griffeRapide:{ nom:'Griffe Rapide', aide:'Tenu : permet parfois d\'attaquer en premier.', tenu:true },
+  multiExp:    { nom:'Multi Exp', aide:'Tenu : le robot gagne de l\'expérience même sans combattre.', tenu:true },
+  grelot:      { nom:'Grelot Coque', aide:'Tenu : le robot s\'attache à toi plus vite.', tenu:true },
+  baieStatut:  { nom:'Baie Remède', aide:'Tenue : guérit tout seul un état (poison, sommeil…). Une fois.', tenu:true, statut:true },
+  charbon:     { nom:'Charbon', aide:'Tenu : attaques Feu plus fortes.', tenu:true, boost:'Feu' },
+  eauMystique: { nom:'Eau Mystique', aide:'Tenue : attaques Eau plus fortes.', tenu:true, boost:'Eau' },
+  aimant:      { nom:'Aimant', aide:'Tenu : attaques Élec plus fortes.', tenu:true, boost:'Élec' },
+  graineMiracle:{ nom:'Graine Miracle', aide:'Tenue : attaques Plante plus fortes.', tenu:true, boost:'Plante' },
+  pierreDure:  { nom:'Pierre Dure', aide:'Tenue : attaques Roche plus fortes.', tenu:true, boost:'Roche' },
+  becPointu:   { nom:'Bec Pointu', aide:'Tenu : attaques Vol plus fortes.', tenu:true, boost:'Vol' },
+  peauMetal:   { nom:'Peau Métal', aide:'Tenue : attaques Métal plus fortes.', tenu:true, boost:'Métal' },
+});
+OBJETS.baie.tenu = true; OBJETS.baie.aide = 'Rend 15 PV. Tenue : mangée toute seule quand les PV baissent.';
+Object.assign(PRIX, { charbon:600, eauMystique:600, aimant:600, graineMiracle:600, baieStatut:150 });
+ZONES.boutique2.meubles.find(m=> m.d === 'comptoir').action = ()=> ouvrirBoutique(['capsule','supercapsule','huile','superhuile','totalsoin','ether','rappel','baieStatut','charbon','eauMystique','aimant','graineMiracle','ct_eclair','ct_lanceflamme','ct_hydrocanon','ct_aeropique']);
+ZONES.grotte.caches.push({ id:'g-restes', x:20, y:7, quoi:'restes', n:1 });
+ZONES.route3.objets.push({ id:'r3-griffe', x:2, y:2, quoi:'griffeRapide', n:1 });
+ZONES.route2.caches.push({ id:'r2-pierre', x:27, y:12, quoi:'pierreDure', n:1 });
+ZONES.foret.objets.push({ id:'f-graine', x:3, y:10, quoi:'graineMiracle', n:1 });
+ZONES.route1.caches.push({ id:'r1-bec', x:17, y:2, quoi:'becPointu', n:1 });
+ZONES.ville.caches.push({ id:'v-peau', x:21, y:12, quoi:'peauMetal', n:1 });
+const SAUVAGES_TIENNENT = { voltmouche:'aimant', braisette:'charbon', bulleau:'eauMystique', cailloubot:'pierreDure', plumetal:'becPointu', poussebot:'baie', rouillard:'peauMetal', cumulo:'baieStatut' };
+
+/* --- attachement (0 à 255) : marcher ensemble, gagner des niveaux, tenir un Grelot ; perdre le fait baisser --- */
+function lien(r){ return r.lien === undefined ? (r.lien = 70) : r.lien; }
+function ajouterLien(r, n){ if (estOeuf(r)) return; r.lien = Math.max(0, Math.min(255, lien(r) + (n > 0 && r.objet === 'grelot' ? n * 2 : n))); }
+function coeurs(r){ const l = lien(r); return l >= 220 ? 'Il t\'adore. Il ferait tout pour toi !' : l >= 160 ? 'Il t\'aime beaucoup.' : l >= 100 ? 'Il t\'apprécie.' : l >= 50 ? 'Il ne te connaît pas encore très bien.' : 'Il ne t\'aime pas beaucoup…'; }
+/* une évolution par l'attachement : Lumen devient Astralis s'il t'adore */
+ESPECES.astralis = { nom:'Astralis', type:'Élec', base:{ pv:66, att:80, def:64, vit:88 }, xp:180, taux:0.15,
+  appris:[[1,'etincelle'],[1,'lueur'],[10,'decharge'],[16,'eclair'],[22,'tonnerre']],
+  dessin:{ corps:'goutte', coul:['#f0c850','#c09020','#fff4b0'], oeil:'#40e0ff', antenne:'#ffffff', ailes:true, cornes:true } };
+ESPECES.lumen.evoLien = 'astralis';
+ORDRE_DEX.push('astralis');
+
+/* --- les œufs --- */
+const PREVO = {}; Object.entries(ESPECES).forEach(([id, e])=>{ if (e.evo) PREVO[e.evo[0]] = id; if (e.evoLien) PREVO[e.evoLien] = id; });
+function formeDeBase(id){ while (PREVO[id]) id = PREVO[id]; return id; }
+function estOeuf(r){ return !!(r && r.oeuf); }
+function nouvelOeuf(esp){ return { oeuf:true, esp:formeDeBase(esp), niv:1, xp:0, att:[], pp:{}, pv:0, pvAff:0, statut:null, pas: 500 + Math.floor(Math.random() * 300) }; }
+let urlOeuf = null;
+function imageOeuf(){
+  if (urlOeuf) return urlOeuf;
+  const s = canevas(32, 32), g = s.getContext('2d');
+  ellipse(g, 16, 18, 10, 13, '#f8f4e8'); ellipse(g, 13, 13, 3, 4, '#ffffff');
+  [[11, 20, '#58b048'], [19, 14, '#f0c020'], [18, 24, '#3890f0'], [13, 9, '#f06830']].forEach(([x, y, c])=> ellipse(g, x, y, 2.5, 2, c));
+  return (urlOeuf = avecContour(s).toDataURL());
+}
+
+/* --- le menu de l'équipe, plus riche : résumé, objet tenu --- */
+async function menuEquipe(enCombat){
+  if (!D.equipe.length){ await parle('Tu n\'as pas encore de robot.'); return -1; }
+  for (;;){
+    const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r), off: enCombat && (estOeuf(r) || r.pv <= 0 || (combat && r === combat.joueur)) })), { large:true, haut:true, titre: enCombat ? 'Qui envoyer ?' : 'Ton équipe' });
+    if (i < 0) return -1;
+    const r = D.equipe[i];
+    if (enCombat) return i;
+    if (estOeuf(r)){ await parle(r.pas > 300 ? 'Un œuf. Il va falloir marcher encore longtemps avant qu\'il éclose.' : r.pas > 100 ? 'On entend des petits bruits à l\'intérieur !' : 'Il bouge ! Il va bientôt éclore !'); continue; }
+    const c = await demander(['Mettre en tête', 'Résumé', 'Attaques', r.objet ? 'Reprendre l\'objet' : 'Donner un objet'], { haut:true });
+    if (c === 0){ D.equipe.splice(i, 1); D.equipe.unshift(r); sauver(); }
+    else if (c === 1){
+      const s = stats(r);
+      await parle([nomR(r) + (r.brillant ? ' ★' : '') + ' — Nv' + r.niv + ', type ' + ESPECES[r.esp].type + '.',
+        'PV ' + r.pv + '/' + s.pvMax + ' · Attaque ' + s.att + ' · Défense ' + s.def + ' · Vitesse ' + s.vit + '.',
+        'Objet : ' + (r.objet ? OBJETS[r.objet].nom : 'aucun') + '.', coeurs(r)]);
+    }
+    else if (c === 2) await parle(r.att.map(a=> ATTAQUES[a].nom + ' : ' + ATTAQUES[a].type + ', ' + (ATTAQUES[a].puis ? 'puissance ' + ATTAQUES[a].puis : 'soutien') + ', PP ' + r.pp[a] + '/' + ATTAQUES[a].pp + '.'));
+    else if (c === 3){
+      if (r.objet){ donner(r.objet, 1); await parle('Tu reprends ' + OBJETS[r.objet].nom + '.'); r.objet = null; sauver(); continue; }
+      const ids = Object.keys(OBJETS).filter(k=> OBJETS[k].tenu && D.sac[k] > 0);
+      if (!ids.length){ await parle('Tu n\'as aucun objet à faire tenir.'); continue; }
+      const k = await demander(ids.map(x=> ({ html: OBJETS[x].nom + ' <small style="display:inline">× ' + D.sac[x] + '</small><small>' + OBJETS[x].aide + '</small>' })), { large:true, haut:true, titre:'Donner quoi à ' + nomR(r) + ' ?' });
+      if (k >= 0){ r.objet = ids[k]; D.sac[ids[k]]--; sauver(); sfx('choix'); await parle(nomR(r) + ' tient maintenant ' + OBJETS[ids[k]].nom + '.'); }
+    }
+  }
+}
+function ligneRobot(r){
+  if (estOeuf(r)) return '<div class="ligneRobot"><img src="' + imageOeuf() + '"><div class="col"><div>Œuf</div><small>' + (r.pas > 300 ? 'Encore loin d\'éclore' : r.pas > 100 ? 'Ça bouge un peu…' : 'Va bientôt éclore !') + '</small></div></div>';
+  return '<div class="ligneRobot"><img src="' + urlRobot(r.esp, r.brillant) + '"><div class="col"><div>' + nomR(r) + ' <small style="display:inline">Nv' + r.niv + (r.objet ? ' · ' + OBJETS[r.objet].nom : '') + '</small></div>' +
+    barreHtml(r) + '<small>' + (r.pv > 0 ? r.pv + ' / ' + stats(r).pvMax + ' PV' + (r.statut ? ' · ' + NOMS_STATUTS[r.statut] : '') : 'Hors service') + '</small></div></div>';
+}
+
+/* --- à chaque pas : attachement, œufs qui éclosent, pension qui entraîne --- */
+function aChaquePas(){
+  D.pas = (D.pas || 0) + 1;
+  if (D.pas % 64 === 0) D.equipe.forEach(r=> ajouterLien(r, 1));
+  // pension : +1 point d'expérience par pas à chaque robot gardé ; parfois un œuf
+  (D.pension || []).forEach(r=>{ r.xp += 1; while (r.niv < 50 && r.xp >= (r.niv + 1) ** 3){ const m0 = stats(r).pvMax; r.niv++; r.pv += stats(r).pvMax - m0;
+    ESPECES[r.esp].appris.forEach(([n, a])=>{ if (n === r.niv && !r.att.includes(a)){ if (r.att.length >= 4) delete r.pp[r.att.shift()]; r.att.push(a); r.pp[a] = ATTAQUES[a].pp; } }); } });
+  if ((D.pension || []).length === 2 && !D.oeufPret && D.pas % 128 === 0 && Math.random() < 0.5){
+    const [a, b] = D.pension; if (ESPECES[a.esp].type === ESPECES[b.esp].type) D.oeufPret = formeDeBase(Math.random() < 0.5 ? a.esp : b.esp);
+  }
+  // œufs : il faut marcher pour les faire éclore
+  const o = D.equipe.find(x=> estOeuf(x) && --x.pas <= 0);
+  if (D.pas % 16 === 0) sauver();
+  if (o){ scene(()=> eclosion(o)); return true; }
+  return false;
+}
+async function eclosion(o){
+  await scene(async ()=>{
+    await parle('Oh ? L\'œuf bouge !');
+    const f = document.getElementById('flash');
+    for (let i = 0; i < 5; i++){ sfx('secousse'); f.style.opacity = '0.5'; await attendre(90); f.style.opacity = '0'; await attendre(160); }
+    const r = nouveauRobot(o.esp, 5);
+    if (Math.random() < 1 / 64) r.brillant = true;
+    r.lien = 120;
+    D.equipe[D.equipe.indexOf(o)] = r; noterVu(r.esp, true); sauver();
+    sfx('capture');
+    await parle(['Un ' + nomR(r) + (r.brillant ? ' brillant' : '') + ' est sorti de l\'œuf !', 'Il te regarde, tout content.']);
+  });
+}
+
+/* --- la pension, sur la Route 3 --- */
+ZONES.route3.plan[1] = 'TTTTTTTTTTTTT.....TTTTTTTT';
+ZONES.route3.accessoires = ZONES.route3.accessoires.filter(a=> !(a[1] === 16 && a[2] === 3)).concat([['buisson', 21, 4]]);
+ZONES.route3.batiments = [{ x:13, y:1, cases:5, porte:2, vers:'pension', ax:4, ay:7, toit:['#c07838','#905020','#e0a060'] }];
+ZONES.route3.pnj.push({ id:'papyPension', x:18, y:4, coul:'gaston', dir:'bas', parler: parlerPapyPension });
+ZONES.pension = copieInterieur(ZONES.maison, { x:4, y:8, vers:'route3', ax:15, ay:5, dir:'bas' }, {
+  nom:'Pension',
+  pnj:[{ id:'mamyPension', x:6, y:3, coul:'mamy', dir:'gauche', parler: parlerMamyPension }],
+});
+COUL.mamy = { peau:'#f0c8a8', peau2:'#d8a888', cheveux:'#e8e8e8', casquette:'#e8e8e8', visiere:'#c8c8c8', blanc:'#e8e8e8', haut:'#a06aa8', haut2:'#804a88', pantalon:'#584878', chaussure:'#383848' };
+async function parlerMamyPension(){
+  D.pension = D.pension || [];
+  await parle('Mamie : Bonjour ! Ici, on garde tes robots. Ils s\'entraînent pendant que tu marches.');
+  for (;;){
+    const c = await question('Que veux-tu ?', ['Confier un robot', 'Reprendre un robot', 'Rien, merci']);
+    if (c === 0){
+      if (D.pension.length >= 2){ await parle('Mamie : Je garde déjà deux robots. C\'est le maximum !'); continue; }
+      const ok = D.equipe.filter(r=> !estOeuf(r));
+      if (ok.length <= 1){ await parle('Mamie : Garde au moins un robot avec toi, voyons.'); continue; }
+      const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r), off: estOeuf(r) })), { large:true, haut:true, titre:'Confier qui ?' });
+      if (i < 0) continue;
+      const r = D.equipe.splice(i, 1)[0]; r.depose = r.niv; D.pension.push(r); sauver();
+      await parle('Mamie : Je m\'occupe bien de ton ' + nomR(r) + ' !');
+      if (D.pension.length === 2) await parle(ESPECES[D.pension[0].esp].type === ESPECES[D.pension[1].esp].type
+        ? 'Mamie : Oh, ces deux-là ont l\'air de bien s\'entendre…' : 'Mamie : Hum, ces deux-là ne s\'intéressent pas l\'un à l\'autre.');
+    } else if (c === 1){
+      if (!D.pension.length){ await parle('Mamie : Je ne garde aucun robot pour toi.'); continue; }
+      if (D.equipe.length >= 6){ await parle('Mamie : Ton équipe est complète !'); continue; }
+      const i = await demander(D.pension.map(r=> ({ html: ligneRobot(r) + '<small>Pris ' + (r.niv - r.depose) + ' niveau' + (r.niv - r.depose > 1 ? 'x' : '') + ' · ' + prixPension(r) + ' crédits</small>' })), { large:true, haut:true, titre:'Reprendre qui ?' });
+      if (i < 0) continue;
+      const r = D.pension[i], p = prixPension(r);
+      if ((D.argent || 0) < p){ await parle('Mamie : Ça fait ' + p + ' crédits, et tu ne les as pas.'); continue; }
+      D.argent -= p; D.pension.splice(i, 1); delete r.depose; r.pv = stats(r).pvMax; r.pvAff = r.pv; D.equipe.push(r); sauver(); sfx('achat');
+      await parle('Mamie : Voilà ' + nomR(r) + ', en pleine forme. Ça fait ' + p + ' crédits.');
+    } else { await parle('Mamie : À bientôt !'); return; }
+  }
+}
+function prixPension(r){ return 100 + 100 * Math.max(0, r.niv - (r.depose || r.niv)); }
+async function parlerPapyPension(){
+  if (D.oeufPret){
+    await parle('Papi : Ah, te voilà ! Pendant que tu te promenais, on a trouvé un œuf chez tes robots.');
+    if (D.equipe.length >= 6){ await parle('Papi : Mais ton équipe est complète. Fais de la place et reviens !'); return; }
+    if (await question('Tu prends l\'œuf ?') !== 0){ await parle('Papi : Bon, je le garde au chaud.'); return; }
+    D.equipe.push(nouvelOeuf(D.oeufPret)); D.oeufPret = null; sauver(); sfx('ramasse');
+    await parle(['Tu reçois un Œuf !', 'Papi : Garde-le dans ton équipe et marche beaucoup : il finira par éclore.']); return;
+  }
+  const n = (D.pension || []).length;
+  await parle(n === 2 ? 'Papi : Tes deux robots sont dans le jardin. ' + (ESPECES[D.pension[0].esp].type === ESPECES[D.pension[1].esp].type ? 'Ils jouent ensemble, c\'est mignon.' : 'Ils s\'ignorent un peu.')
+    : n === 1 ? 'Papi : Ton robot s\'entraîne tout seul dans le jardin.' : ['Papi : Ma femme garde des robots à la pension.', 'Deux robots du même type qui s\'entendent bien… parfois, ils laissent un œuf !']);
+}
+/* Madame Lien, à Port-Galet : elle te dit si ton robot t'aime, et donne un Grelot */
+ZONES.port.pnj.push({ id:'mmeLien', x:20, y:15, coul:'mamy', dir:'gauche', parler: async ()=>{
+  const r = D.equipe.find(x=> !estOeuf(x));
+  if (!r){ await parle('Mme Lien : Reviens avec un robot, mon petit.'); return; }
+  await parle(['Mme Lien : Montre-moi ton ' + nomR(r) + '…', coeurs(r)]);
+  if (!D.drapeaux.grelot){ D.drapeaux.grelot = true; donner('grelot', 1); sauver(); sfx('ramasse'); await parle(['Tiens, prends ce Grelot Coque.', 'Fais-le tenir à un robot : il s\'attachera à toi plus vite.']); }
+  if (r.esp === 'lumen') await parle('Un Lumen qui t\'adore… on dit qu\'il brille alors comme une étoile.');
+} });
+/* Cassis : une Multi Exp quand tu as attrapé 8 espèces */
+const parlerCassisAvant = parlerCassis;
+ZONES.labo.pnj.find(p=> p.id === 'cassis').parler = async ()=>{
+  const pris = ORDRE_DEX.filter(e=> (D.capt || {})[e]).length;
+  if (pris >= 8 && !D.drapeaux.multiExp){ D.drapeaux.multiExp = true; donner('multiExp', 1); sauver(); sfx('ramasse');
+    await parle(['Cassis : ' + pris + ' espèces attrapées ! Impressionnant.', 'Tiens, la Multi Exp : le robot qui la tient progresse même sans combattre.']); return; }
+  await parlerCassisAvant();
+};
+
+/* --- le robot de tête te suit --- */
+const suiveur = { cx:0, cy:0, vx:0, vy:0, t:1, dir:'bas', duree:DUREE_MARCHE, visible:false };
+function placerSuiveur(){ suiveur.cx = suiveur.vx = joueur.cx; suiveur.cy = suiveur.vy = joueur.cy; suiveur.t = 1; suiveur.visible = false; suiveur.dir = joueur.dir; }
+function suivreJoueur(deX, deY, duree){
+  // le suiveur prend la case que le joueur vient de quitter
+  suiveur.cx = suiveur.vx; suiveur.cy = suiveur.vy;
+  if (!suiveur.visible){ suiveur.cx = suiveur.vx = deX; suiveur.cy = suiveur.vy = deY; suiveur.visible = true; suiveur.t = 1; return; }
+  const dx = deX - suiveur.cx, dy = deY - suiveur.cy;
+  if (Math.abs(dx) + Math.abs(dy) !== 1){ suiveur.cx = suiveur.vx = deX; suiveur.cy = suiveur.vy = deY; suiveur.t = 1; return; }
+  suiveur.dir = dx > 0 ? 'droite' : dx < 0 ? 'gauche' : dy > 0 ? 'bas' : 'haut';
+  suiveur.vx = deX; suiveur.vy = deY; suiveur.t = 0; suiveur.duree = duree;
+}
+function robotDeTete(){ return D.equipe.find(r=> !estOeuf(r) && r.pv > 0); }
+async function parlerSuiveur(){
+  const r = robotDeTete(); if (!r) return;
+  const l = lien(r), nuit = estNuit();
+  const phrases = l >= 220 ? [nomR(r) + ' se blottit contre toi. Il a l\'air si heureux !', nomR(r) + ' danse de joie autour de toi !']
+    : l >= 150 ? [nomR(r) + ' te regarde avec confiance.', nomR(r) + ' fredonne un petit air.']
+    : l >= 90 ? [nomR(r) + ' regarde autour de lui avec curiosité.', nomR(r) + ' fait des petits bips.']
+    : [nomR(r) + ' détourne le regard…', nomR(r) + ' semble un peu distant.'];
+  if (r.pv < stats(r).pvMax / 3) phrases.push(nomR(r) + ' a l\'air fatigué…');
+  if (nuit) phrases.push(nomR(r) + ' observe les étoiles.');
+  await parle(phrases[Math.floor(Math.random() * phrases.length)]);
+}
+
+function suiveurEn(x, y){ return suiveur.visible && suiveur.t >= 1 && suiveur.cx === x && suiveur.cy === y && !!robotDeTete() && !(x === joueur.cx && y === joueur.cy); }
+function majSuiveur(dt){ if (suiveur.t < 1){ suiveur.t += dt / suiveur.duree; if (suiveur.t >= 1){ suiveur.t = 1; suiveur.cx = suiveur.vx; suiveur.cy = suiveur.vy; } } }
+function dessinerSuiveur(objets, camX, camY, temps){
+  const r = robotDeTete(); if (!r || !suiveur.visible) return;
+  const pos = positionPixel(suiveur);
+  if (Math.abs(pos.x - joueur.cx * T) + Math.abs(pos.y - joueur.cy * T) < 2 && joueur.t >= 1) return;
+  const img = imageRobot(r.esp, suiveur.dir === 'haut', r.brillant);
+  const h = T * (img.hd ? 1.15 : 1), w = img.width * h / img.height;
+  const sx = Math.round(pos.x) - camX, sy = Math.round(pos.y) - camY, bond = suiveur.t < 1 ? Math.abs(Math.sin(suiveur.t * Math.PI)) * 2 : Math.abs(Math.sin(temps / 300)) * 0.8;
+  objets.push({ y:pos.y + T - 0.5, f:()=>{
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(sx + T / 2, sy + T - 2, 5, 2, 0, 0, 7); ctx.fill();
+    ctx.save(); ctx.imageSmoothingEnabled = !!img.hd;
+    if (suiveur.dir === 'droite'){ ctx.translate(sx + T, 0); ctx.scale(-1, 1); ctx.drawImage(img, (T - w) / 2, sy + T - h - bond, w, h); }
+    else ctx.drawImage(img, sx + (T - w) / 2, sy + T - h - bond, w, h);
+    ctx.restore();
+    const ty = Math.round(pos.y / T), tx = Math.round(pos.x / T);
+    if (tuile(tx, ty) === '"') ctx.drawImage(TUILES.hauteDessus, tx * T - camX, ty * T - camY);
+  }});
+}
+/* objets tenus : utilitaires du combat */
+function tenuSeul(ob){ return !!(ob && ob.tenu && !ob.soin && !ob.statut); }
+async function donnerATenir(quoi){
+  await parle(OBJETS[quoi].aide);
+  const i = await demander(D.equipe.map(r=> ({ html: ligneRobot(r), off: estOeuf(r) })), { large:true, haut:true, titre:'Le donner à qui ?' });
+  if (i < 0) return;
+  const r = D.equipe[i];
+  if (r.objet) donner(r.objet, 1);
+  r.objet = quoi; D.sac[quoi]--; sauver(); sfx('choix');
+  await parle(nomR(r) + ' tient maintenant ' + OBJETS[quoi].nom + '.');
+}
+async function baieAuto(r, estJ){
+  if (r.objet !== 'baie' || r.pv <= 0 || r.pv > stats(r).pvMax / 2) return;
+  r.objet = null; sfx('soin'); r.pv = Math.min(stats(r).pvMax, r.pv + 15); await attendreBarres();
+  await parle(leNom(r, estJ) + ' mange sa Baie et récupère des PV !');
+}
+async function baieStatutAuto(r, estJ){
+  if (r.objet !== 'baieStatut' || !r.statut) return;
+  r.objet = null; r.statut = null; combat.infosSales = true; sfx('soin');
+  await parle(leNom(r, estJ) + ' mange sa Baie Remède et va mieux !');
+}
+async function tenusFinDeTour(r, estJ){
+  if (r.pv <= 0 || combat.ennemi !== r && combat.joueur !== r) return;
+  if (r.objet === 'restes' && r.pv < stats(r).pvMax){
+    r.pv = Math.min(stats(r).pvMax, r.pv + Math.max(1, Math.floor(stats(r).pvMax / 16))); await attendreBarres();
+    await parle(leNom(r, estJ) + ' grignote ses Restes et récupère un peu de PV.');
+  }
+  await baieAuto(r, estJ);
+}
+
 /* ---------- Les combats ---------- */
 let mode = 'monde', combat = null;
 const infoE = document.getElementById('infoE'), infoJ = document.getElementById('infoJ');
@@ -2171,6 +2418,7 @@ function lancerRencontre(){
   for (const l of liste){ if ((k -= l[3]) < 0){ choix = l; break; } }
   const niv = choix[1] + Math.floor(Math.random() * (choix[2] - choix[1] + 1));
   const r = nouveauRobot(choix[0], niv); if (Math.random() < 1 / 64) r.brillant = true;
+  if (SAUVAGES_TIENNENT[r.esp] && Math.random() < 0.1) r.objet = SAUVAGES_TIENNENT[r.esp];
   scene(()=> combattre([r], null));
 }
 async function flashEntree(dresseur){
@@ -2228,7 +2476,7 @@ async function choisirAction(){
       if (ob.capture && combat.dresseur){ await parle('On ne capture pas le robot d\'un autre dresseur !'); continue; }
       if (ob.capture) return { type:'objet', quoi };
       // soin : sur qui ?
-      const utile = (r)=> ob.rappel ? r.pv <= 0 : ob.statut ? (r.pv > 0 && !!r.statut) : ob.pp ? r.pv > 0 : (r.pv > 0 && r.pv < stats(r).pvMax);
+      const utile = (r)=> !estOeuf(r) && (ob.rappel ? r.pv <= 0 : ob.statut ? (r.pv > 0 && !!r.statut) : ob.pp ? r.pv > 0 : (r.pv > 0 && r.pv < stats(r).pvMax));
       const cibles = D.equipe.map(r=> ({ html: ligneRobot(r), off: !utile(r) }));
       if (cibles.every(c=> c.off)){ await parle('Personne n\'en a besoin.'); continue; }
       const k = await demander(cibles, { large:true, haut:true, titre:'Sur qui ?' });
@@ -2256,8 +2504,9 @@ function degats(att, def, id){
   let d = Math.floor(((2 * att.niv / 5 + 2) * a.puis * statCombat(att, 'att') / statCombat(def, 'def')) / 50) + 2;
   if (att.statut === 'brulure') d = Math.floor(d / 2);
   const eff = efficacite(a.type, ESPECES[def.esp].type), meme = a.type === ESPECES[att.esp].type ? 1.25 : 1;
-  const crit = Math.random() < 1 / 16;
-  d = Math.max(1, Math.floor(d * eff * meme * (crit ? 1.5 : 1) * (0.85 + Math.random() * 0.15)));
+  const crit = Math.random() < ((att.lien || 0) >= 200 && D.equipe.includes(att) ? 1 / 8 : 1 / 16);
+  const boost = att.objet && OBJETS[att.objet] && OBJETS[att.objet].boost === a.type ? 1.2 : 1;
+  d = Math.max(1, Math.floor(d * eff * meme * boost * (crit ? 1.5 : 1) * (0.85 + Math.random() * 0.15)));
   return { d, eff, crit };
 }
 const leNom = (r, estJ)=> estJ || combat.dresseur ? nomR(r) : 'Le ' + nomR(r) + ' sauvage';
@@ -2278,6 +2527,7 @@ async function poserStatut(cible, estJcible, st){
   cible.statut = st; if (st === 'sommeil') cible.dodo = 1 + Math.floor(Math.random() * 3);
   combat.infosSales = true;
   await parle(leNom(cible, estJcible) + ' est ' + NOMS_STATUTS[st] + ' !');
+  await baieStatutAuto(cible, estJcible);
   return true;
 }
 async function attaquer(qui, cible, id, estJoueur){
@@ -2318,14 +2568,17 @@ async function attaquer(qui, cible, id, estJoueur){
   const { d, eff, crit } = degats(qui, cible, id);
   sfx(eff > 1 || crit ? 'coupFort' : eff < 1 ? 'coupFaible' : 'coup');
   await anim(estJoueur ? 'toucheE' : 'toucheJ', 520, { typeAtt:a.type, fort: eff > 1 || crit });
-  cible.pv = Math.max(0, cible.pv - d);
+  const tient = cible.pv > 1 && cible.pv - d <= 0 && D.equipe.includes(cible) && lien(cible) >= 200 && Math.random() < 0.15;
+  cible.pv = tient ? 1 : Math.max(0, cible.pv - d);
   await attendreBarres();
+  if (tient) await parle(nomR(cible) + ' tient bon pour ne pas te décevoir !');
   if (crit) await parle('Coup critique !');
   if (eff > 1) await parle('C\'est super efficace !');
   else if (eff < 1) await parle('Ce n\'est pas très efficace…');
   // effets secondaires
   if (cible.pv > 0 && a.statut && Math.random() < a.statut[1]) await poserStatut(cible, !estJoueur, a.statut[0]);
   if (cible.pv > 0 && a.baisse && Math.random() < a.baisse[1]) await changerStat(cible, !estJoueur, a.baisse[0], -1);
+  await baieAuto(cible, !estJoueur);
 }
 /* l'adversaire choisit : pas d'attaque de statut sur un robot déjà touché, pas de soin à pleine vie */
 function choixEnnemi(e, j){
@@ -2347,6 +2600,7 @@ async function finDeTour(){
       await attendreBarres(); await parle(leNom(r, estJ) + (r.statut === 'poison' ? ' souffre du poison !' : ' souffre de sa brûlure !'));
       const fin = await verifierKO(); if (fin !== undefined) return fin;
     }
+    await tenusFinDeTour(r, estJ);
   }
 }
 async function jouerTour(action){
@@ -2378,7 +2632,9 @@ async function jouerTour(action){
   }
   // deux attaques : le plus rapide frappe en premier
   const sj = statCombat(j, 'vit'), se = statCombat(e, 'vit');
-  const joueurDabord = sj > se || (sj === se && Math.random() < 0.5);
+  let joueurDabord = sj > se || (sj === se && Math.random() < 0.5);
+  if (j.objet === 'griffeRapide' && Math.random() < 0.2) joueurDabord = true;
+  else if (e.objet === 'griffeRapide' && Math.random() < 0.2) joueurDabord = false;
   const ordre = joueurDabord ? [[j, e, action.id, true], [e, j, attE, false]] : [[e, j, attE, false], [j, e, action.id, true]];
   for (const [qui, cible, id, estJ] of ordre){
     await attaquer(qui, cible, id, estJ);
@@ -2407,6 +2663,7 @@ async function verifierKO(){
   }
   if (j.pv <= 0){
     sfx('ko'); await anim('koJ', 400); combat.joueurVu = false; combat.confus.delete(j); combat.montrerJ = false; combat.infosSales = true;
+    ajouterLien(j, -1);
     await parle(nomR(j) + ' est hors service !');
     const suivant = premierVivant();
     if (!suivant){
@@ -2427,20 +2684,23 @@ async function gagnerXP(vaincu){
   const vivants = Array.from(combat.participants).filter(r=> r.pv > 0 && D.equipe.includes(r));
   if (!vivants.length) return;
   const part = Math.max(1, Math.floor(gain / vivants.length));
-  for (const r of vivants){
+  const parts = vivants.map(r=> [r, part]);
+  D.equipe.forEach(r=>{ if (r.objet === 'multiExp' && r.pv > 0 && !estOeuf(r) && !vivants.includes(r)) parts.push([r, Math.max(1, Math.floor(gain / 2))]); });
+  for (const [r, part] of parts){
     r.xp += part;
     if (r === combat.joueur) combat.infosSales = true;
     await parle(nomR(r) + ' gagne ' + part + ' points d\'expérience !');
     while (r.niv < 50 && r.xp >= (r.niv + 1) ** 3){
       const avant = stats(r).pvMax; r.niv++;
       const apres = stats(r).pvMax; r.pv += apres - avant; r.pvAff = r.pv; combat.infosSales = true;
-      sfx('niveau'); await parle(nomR(r) + ' passe au niveau ' + r.niv + ' !');
+      sfx('niveau'); ajouterLien(r, 3); await parle(nomR(r) + ' passe au niveau ' + r.niv + ' !');
       for (const [n, a] of ESPECES[r.esp].appris){
         if (n !== r.niv || r.att.includes(a)) continue;
         await apprendre(r, a);
       }
       const evo = ESPECES[r.esp].evo;
       if (evo && r.niv >= evo[1]) await evoluer(r, evo[0]);
+      else if (ESPECES[r.esp].evoLien && lien(r) >= 220) await evoluer(r, ESPECES[r.esp].evoLien);
     }
   }
 }
@@ -2694,6 +2954,7 @@ function dessinerMonde(temps){
       if (tuile(tx, ty) === '"' && (!enMarche || p.t > 0.5)) ctx.drawImage(TUILES.hauteDessus, tx * T - camX, ty * T - camY);
     }});
   });
+  dessinerSuiveur(objets, camX, camY, temps);
   objets.sort((a, b)=> a.y - b.y).forEach(o=> o.f());
   // petits nuages de poussière quand on court
   for (let i = poussieres.length - 1; i >= 0; i--){ const q = poussieres[i], k = (temps - q.t) / 320; if (k >= 1){ poussieres.splice(i, 1); continue; }
@@ -2757,6 +3018,7 @@ function boucle(maintenant){
   else if (dialogue) majDialogue(dt);
   else if (mode === 'monde' && !occupe) majJoueur(dt, maintenant);
   else if (mode === 'monde' && joueur.t < 1){ joueur.t = Math.min(1, joueur.t + dt / joueur.duree); if (joueur.t >= 1) arriver(joueur); }
+  if (mode === 'monde') majSuiveur(dt);
   // un appui qui n'a servi à rien ne doit pas ressortir plus tard
   if (pile.length || dialogue || occupe){ entree.impulsion = null; entree.menuAppui = false; }
   entree.dirAppui = null; entree.aAppui = false; entree.bAppui = false;
@@ -2790,7 +3052,7 @@ function preparerTuilesEnPlus(){
 function demarrerPartie(){
   Object.values(ZONES).forEach(z=>{ if (z.pret) z.pnjVivants.forEach(p=>{ p.cx = p.vx = p.ox; p.cy = p.vy = p.oy; p.t = 1; p.dir = p.def.dir || 'bas'; }); });
   D.equipe.forEach(r=>{ completerRobot(r); r.pvAff = r.pv; }); (D.reserve = D.reserve || []).forEach(completerRobot);
-  D.vus = D.vus || {}; D.capt = D.capt || {}; D.equipe.forEach(r=> noterVu(r.esp, true));
+  D.vus = D.vus || {}; D.capt = D.capt || {}; D.equipe.forEach((r, i)=>{ if (estOeuf(r)) return; noterVu(r.esp, true); if (r.lien === undefined) r.lien = i === 0 ? 120 : 70; }); D.pension = D.pension || [];
   joueur = joueur || nouveauPerso(0, 0, 'joueur', 'bas');
   entrerZone(D.zone, D.x, D.y, D.dir);
   musique(zone.musique);
