@@ -1676,7 +1676,7 @@ try { db.enablePersistence({ synchronizeTabs: true }).catch(function(e){ try { w
         <div class="brand">Masc<span>otto</span></div>
         <button class="icon-btn" id="editHubBtn" title="Édition" style="width:24px; height:24px; font-size:12px;">✏️</button>
         <button class="icon-btn" id="bibleBtn" title="Bible du jeu" style="width:24px; height:24px; font-size:12px;">📖</button>
-        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v844</span>
+        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v845</span>
       </div>
       <!-- v731 : ⚙️ rejoint la ligne de la marque, à côté de l'heure. -->
       <div style="display:flex; align-items:center; gap:8px;">
@@ -14192,6 +14192,7 @@ async function construireBrouillons(){
         <input type="checkbox" data-ref-style ${refStyleActive() ? 'checked' : ''} style="width:auto;">
         <span style="font-size:13px;">🎨 Joindre Mado comme modèle de style aux nouveaux personnages</span>
       </label>
+      <div data-explorateur><p class="meta">🎮 Explorateur…</p></div>
       <div data-liste><p class="meta">Vérification en cours…</p></div>
       ${(enTravaux.length + zonesEnTravaux.length) ? '<button class="btn-capture" data-tout style="width:100%; margin-top:12px;">Tout publier</button>' : ''}
     </div>`;
@@ -14212,6 +14213,93 @@ async function construireBrouillons(){
     redessinerCarte();
   });
   const rouvrir = ()=>{ fond.remove(); setTimeout(ouvrirBrouillons, 350); };
+  /* v845 : les helpers d'affichage passent AVANT le chargement des zones (lent : toutes les zones sont lues),
+     pour que la partie 🎮 Explorateur s'affiche tout de suite, EN HAUT du guide, avec ses propres gestes.
+     Avant, elle arrivait en tout dernier, sous une très longue liste, parfois bien après l'ouverture. */
+  const esc = (t)=> String(t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const bouton = (attrs, libelle, fort)=> `<button type="button" class="${fort ? 'btn-capture' : 'btn-secondary'}" ${attrs} style="flex:0 0 auto; padding:6px 10px; font-size:12px;">${libelle}</button>`;
+  /* Une tâche : titre, à quoi ça sert, quoi faire, et les boutons. Faite → une ligne grisée. */
+  const tache = (ok, titre, pourquoi, quoiFaire, gestes, conseille, refaire)=> ok
+    ? (refaire   /* v744 : une tâche faite qu'on peut refaire — la ligne ✅ se déplie */
+      ? `<details style="margin:6px 0; font-size:13px;"><summary style="opacity:.7; cursor:pointer;">✅ ${titre} · 🔁 Refaire</summary><div style="margin:6px 0 0; padding:8px; border-radius:8px; background:rgba(128,128,128,.12);">${refaire}</div></details>`
+      : `<div style="display:flex; gap:6px; margin:6px 0; opacity:.55; font-size:13px;"><div>✅</div><div>${titre}</div></div>`)
+    : `<div style="margin:8px 0; padding:8px; border-radius:8px; background:rgba(128,128,128,.12);">
+        <div style="font-weight:600; font-size:13px;">${conseille ? '◻️' : '⬜'} ${titre}${conseille ? ' <span class="meta" style="font-weight:400;">(conseillé)</span>' : ''}</div>
+        ${pourquoi ? '<div class="meta" style="font-size:12px; margin-top:3px;">' + pourquoi + '</div>' : ''}
+        ${quoiFaire ? '<div style="font-size:12px; margin-top:5px; line-height:1.4;">' + quoiFaire + '</div>' : ''}
+        ${gestes ? '<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">' + gestes + '</div>' : ''}
+      </div>`;
+
+  const envoisE = {}, boiteE = fond.querySelector('[data-explorateur]');
+  try {
+  /* v838 — 🎮 LE MINI-JEU EXPLORATEUR : ses robots en planches ChatGPT (6 par planche, 5 pour la dernière).
+     Même méthode que les planches de décor : 📤 le prompt part, 📷 la planche revient, le jeu la découpe
+     et range chaque robot (même échelle pour toute la planche) ; le mini-jeu les prend à son ouverture. */
+  {
+    const faits = await explorateurRefsRobots(), faitsD = await explorateurRefsDecor(), faitsP = await explorateurRefsPersos(), liensM = await explorateurModeles();
+    let eh = '<div style="font-weight:700; margin:14px 0 6px;">🎮 Explorateur — les images du mini-jeu</div>'
+      + '<p class="meta" style="font-size:12px;">Tant qu\'une planche n\'est pas posée, le mini-jeu garde ses dessins en code. Commence par le décor : c\'est ce qu\'on voit le plus.</p>';
+    /* v844 : le fichier de toutes les images du mini-jeu, à envoyer à Claude */
+    eh += '<div style="margin:6px 0 10px;"><button type="button" class="btn-capture" data-export-minijeu style="width:100%;">📤 Images du mini-jeu pour Claude</button>'
+      + '<p class="meta" style="font-size:11px; margin:4px 0 0;">Un seul fichier avec tes planches posées et tous tes robots (face, dos, vues de déplacement). Envoie-le à Claude : il range les images dans le mini-jeu pour qu\'elles chargent d\'un coup.</p></div>';
+    /* v842 : prendre tes robots de Mascotto (face + dos) au lieu de faire une planche */
+    {
+      const nomM = (mid)=> ((robotsModeles || []).find(x=> x.id === mid) || {}).nom;
+      const puces = ROBOTS_EXPLORATEUR.map(r=> bouton('data-modele-expl="' + r.id + '"', esc(r.nom) + (liensM[r.id] && nomM(liensM[r.id]) ? ' → ' + esc(nomM(liensM[r.id])) : faits[r.id] ? ' · planche' : ' · dessin'))).join('');
+      const tous = ROBOTS_EXPLORATEUR.every(r=> liensM[r.id] || faits[r.id]);
+      eh += tache(tous, '🤖 Tes robots de Mascotto dans le mini-jeu',
+        'Touche un robot du mini-jeu et choisis l\'un de tes robots de Mascotto : il prend son image de face et de dos (plus besoin de planche pour lui).',
+        'Touche un nom, choisis le robot, puis rouvre le mini-jeu.',
+        puces, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + puces + '</div>');
+    }
+    PLANCHES_EXPLORATEUR_PERSOS.forEach((pl, i)=>{
+      const ok = pl.items.every(r=> VUES_PERSO.every(v=> faitsP[r.id + ':' + v]));
+      const cle = 'explp|' + i;
+      envoisE[cle] = ()=> ({ texte: promptPlanchePersos(pl), imgs: [] });
+      const gestes = bouton('data-envoi="' + cle + '"', '📤 Envoyer à ChatGPT', !ok) + bouton('data-envoi-copie="' + cle + '"', '📋 Copier') + bouton('data-poser-explp="' + i + '"', ok ? '📷 Reposer la planche' : '📷 Poser la planche');
+      eh += tache(ok, '🧑 ' + esc(pl.nom) + ' : ' + pl.items.map(r=> esc(r.nom)).join(', '),
+        pl.items.length + ' personnages, chacun de face, de dos, de gauche et de droite. Le jeu découpe les ' + (pl.items.length * 4) + ' dessins.',
+        '1. <b>📤 Envoyer à ChatGPT</b>, choisis ChatGPT, envoie.<br>2. Enregistre l\'image qu\'il te donne.<br>3. <b>📷 Poser la planche</b>, puis rouvre le mini-jeu.',
+        gestes, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + gestes + '</div>');
+    });
+    PLANCHES_EXPLORATEUR_DECOR.forEach((pl, i)=>{
+      const ok = pl.items.every(r=> faitsD[r.id]);
+      const cle = 'expld|' + i;
+      envoisE[cle] = ()=> ({ texte: promptPlancheExplorateurDecor(pl), imgs: [] });
+      const gestes = bouton('data-envoi="' + cle + '"', '📤 Envoyer à ChatGPT', !ok) + bouton('data-envoi-copie="' + cle + '"', '📋 Copier') + bouton('data-poser-expld="' + i + '"', ok ? '📷 Reposer la planche' : '📷 Poser la planche');
+      eh += tache(ok, '🏠 ' + esc(pl.nom) + ' : ' + pl.items.map(r=> esc(r.nom)).join(', '),
+        'Une seule image pour ' + pl.items.length + ' éléments. Le jeu la découpe et les pose à leur place dans le mini-jeu.',
+        '1. <b>📤 Envoyer à ChatGPT</b>, choisis ChatGPT, envoie.<br>2. Enregistre l\'image qu\'il te donne.<br>3. <b>📷 Poser la planche</b>, puis rouvre le mini-jeu.',
+        gestes, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + gestes + '</div>');
+    });
+    PLANCHES_EXPLORATEUR.forEach((pl, i)=>{
+      const ok = pl.robots.every(r=> faits[r.id]);
+      const cle = 'expl|' + i;
+      envoisE[cle] = ()=> ({ texte: promptPlancheExplorateur(pl), imgs: [] });
+      const gestes = bouton('data-envoi="' + cle + '"', '📤 Envoyer à ChatGPT', !ok) + bouton('data-envoi-copie="' + cle + '"', '📋 Copier') + bouton('data-poser-expl="' + i + '"', ok ? '📷 Reposer la planche' : '📷 Poser la planche');
+      eh += tache(ok, '🎮 Planche ' + (i + 1) + ' : ' + pl.robots.map(r=> esc(r.nom)).join(', '),
+        'Une seule image pour ' + pl.robots.length + ' robots. Le jeu la découpe et les met dans le mini-jeu.',
+        '1. <b>📤 Envoyer à ChatGPT</b>, choisis ChatGPT, envoie.<br>2. Enregistre l\'image qu\'il te donne.<br>3. <b>📷 Poser la planche</b>, puis rouvre le mini-jeu.',
+        gestes, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + gestes + '</div>');
+    });
+    boiteE.innerHTML = eh;
+  }
+    const surE = (sel, fn)=> boiteE.querySelectorAll(sel).forEach(b=> b.addEventListener('click', async ()=>{
+      b.disabled = true;
+      try { await fn(b); } catch(err){ showToast('Échec : ' + (err && err.message ? err.message : err)); }
+      b.disabled = false;
+    }));
+    surE('[data-envoi]', (b)=>{ const f = envoisE[b.dataset.envoi]; if (f){ const e = f(); envoyerAChatGPT(e.texte, e.imgs, b); } });
+    surE('[data-envoi-copie]', (b)=>{ const f = envoisE[b.dataset.envoiCopie]; if (f) copierAvecRepli(f().texte, b); });
+    surE('[data-poser-explp]', async (b)=>{ if (await poserPlanchePersos(+b.dataset.poserExplp)) rouvrir(); });
+    surE('[data-poser-expld]', async (b)=>{ if (await poserPlancheExplorateurDecor(+b.dataset.poserExpld)) rouvrir(); });
+    surE('[data-export-minijeu]', async (b)=>{ await exporterImagesMiniJeu(b); });
+    surE('[data-modele-expl]', async (b)=>{ if (await lierModeleExplorateur(b.dataset.modeleExpl)) rouvrir(); });
+    surE('[data-poser-expl]', async (b)=>{ if (await poserPlancheExplorateur(+b.dataset.poserExpl)) rouvrir(); });
+  } catch(e){
+    const bx = fond.querySelector('[data-explorateur]');
+    if (bx) bx.innerHTML = '<p class="meta" style="color:var(--danger);">Partie 🎮 Explorateur : ' + esc(e && e.message || e) + '</p>';
+  }
 
   /* Les scènes vivent dans exploration_zones, pas sur les fiches : on lit une fois chaque zone
      dont on a besoin (emplacements, portes à code, récompense). */
@@ -14263,20 +14351,6 @@ async function construireBrouillons(){
   } catch(e){}
   if (!document.body.contains(fond)) return;
   const sceneParNom = (zid, nom)=> (scenesDe[zid] || []).find(s=> s && memeNom(s.name, nom)) || null;
-
-  const esc = (t)=> String(t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-  const bouton = (attrs, libelle, fort)=> `<button type="button" class="${fort ? 'btn-capture' : 'btn-secondary'}" ${attrs} style="flex:0 0 auto; padding:6px 10px; font-size:12px;">${libelle}</button>`;
-  /* Une tâche : titre, à quoi ça sert, quoi faire, et les boutons. Faite → une ligne grisée. */
-  const tache = (ok, titre, pourquoi, quoiFaire, gestes, conseille, refaire)=> ok
-    ? (refaire   /* v744 : une tâche faite qu'on peut refaire — la ligne ✅ se déplie */
-      ? `<details style="margin:6px 0; font-size:13px;"><summary style="opacity:.7; cursor:pointer;">✅ ${titre} · 🔁 Refaire</summary><div style="margin:6px 0 0; padding:8px; border-radius:8px; background:rgba(128,128,128,.12);">${refaire}</div></details>`
-      : `<div style="display:flex; gap:6px; margin:6px 0; opacity:.55; font-size:13px;"><div>✅</div><div>${titre}</div></div>`)
-    : `<div style="margin:8px 0; padding:8px; border-radius:8px; background:rgba(128,128,128,.12);">
-        <div style="font-weight:600; font-size:13px;">${conseille ? '◻️' : '⬜'} ${titre}${conseille ? ' <span class="meta" style="font-weight:400;">(conseillé)</span>' : ''}</div>
-        ${pourquoi ? '<div class="meta" style="font-size:12px; margin-top:3px;">' + pourquoi + '</div>' : ''}
-        ${quoiFaire ? '<div style="font-size:12px; margin-top:5px; line-height:1.4;">' + quoiFaire + '</div>' : ''}
-        ${gestes ? '<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">' + gestes + '</div>' : ''}
-      </div>`;
 
   const envois = {};   // v595 : clé d'un bouton 📤 → ()=> { texte, imgs }
   const controles = (f, versions)=>{
@@ -14948,58 +15022,6 @@ async function construireBrouillons(){
     if (objetsDeco.length) ch += '<div style="margin:0 0 10px 22px;">' + bouton('data-chambre-cadeau', '🎁 M\'en donner un de chaque (pour tester)') + '</div>';
     liste.insertAdjacentHTML('beforeend', ch);
   }
-  /* v838 — 🎮 LE MINI-JEU EXPLORATEUR : ses robots en planches ChatGPT (6 par planche, 5 pour la dernière).
-     Même méthode que les planches de décor : 📤 le prompt part, 📷 la planche revient, le jeu la découpe
-     et range chaque robot (même échelle pour toute la planche) ; le mini-jeu les prend à son ouverture. */
-  {
-    const faits = await explorateurRefsRobots(), faitsD = await explorateurRefsDecor(), faitsP = await explorateurRefsPersos(), liensM = await explorateurModeles();
-    let eh = '<div style="font-weight:700; margin:14px 0 6px;">🎮 Explorateur — les images du mini-jeu</div>'
-      + '<p class="meta" style="font-size:12px;">Tant qu\'une planche n\'est pas posée, le mini-jeu garde ses dessins en code. Commence par le décor : c\'est ce qu\'on voit le plus.</p>';
-    /* v844 : le fichier de toutes les images du mini-jeu, à envoyer à Claude */
-    eh += '<div style="margin:6px 0 10px;"><button type="button" class="btn-capture" data-export-minijeu style="width:100%;">📤 Images du mini-jeu pour Claude</button>'
-      + '<p class="meta" style="font-size:11px; margin:4px 0 0;">Un seul fichier avec tes planches posées et tous tes robots (face, dos, vues de déplacement). Envoie-le à Claude : il range les images dans le mini-jeu pour qu\'elles chargent d\'un coup.</p></div>';
-    /* v842 : prendre tes robots de Mascotto (face + dos) au lieu de faire une planche */
-    {
-      const nomM = (mid)=> ((robotsModeles || []).find(x=> x.id === mid) || {}).nom;
-      const puces = ROBOTS_EXPLORATEUR.map(r=> bouton('data-modele-expl="' + r.id + '"', esc(r.nom) + (liensM[r.id] && nomM(liensM[r.id]) ? ' → ' + esc(nomM(liensM[r.id])) : faits[r.id] ? ' · planche' : ' · dessin'))).join('');
-      const tous = ROBOTS_EXPLORATEUR.every(r=> liensM[r.id] || faits[r.id]);
-      eh += tache(tous, '🤖 Tes robots de Mascotto dans le mini-jeu',
-        'Touche un robot du mini-jeu et choisis l\'un de tes robots de Mascotto : il prend son image de face et de dos (plus besoin de planche pour lui).',
-        'Touche un nom, choisis le robot, puis rouvre le mini-jeu.',
-        puces, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + puces + '</div>');
-    }
-    PLANCHES_EXPLORATEUR_PERSOS.forEach((pl, i)=>{
-      const ok = pl.items.every(r=> VUES_PERSO.every(v=> faitsP[r.id + ':' + v]));
-      const cle = 'explp|' + i;
-      envois[cle] = ()=> ({ texte: promptPlanchePersos(pl), imgs: [] });
-      const gestes = bouton('data-envoi="' + cle + '"', '📤 Envoyer à ChatGPT', !ok) + bouton('data-envoi-copie="' + cle + '"', '📋 Copier') + bouton('data-poser-explp="' + i + '"', ok ? '📷 Reposer la planche' : '📷 Poser la planche');
-      eh += tache(ok, '🧑 ' + esc(pl.nom) + ' : ' + pl.items.map(r=> esc(r.nom)).join(', '),
-        pl.items.length + ' personnages, chacun de face, de dos, de gauche et de droite. Le jeu découpe les ' + (pl.items.length * 4) + ' dessins.',
-        '1. <b>📤 Envoyer à ChatGPT</b>, choisis ChatGPT, envoie.<br>2. Enregistre l\'image qu\'il te donne.<br>3. <b>📷 Poser la planche</b>, puis rouvre le mini-jeu.',
-        gestes, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + gestes + '</div>');
-    });
-    PLANCHES_EXPLORATEUR_DECOR.forEach((pl, i)=>{
-      const ok = pl.items.every(r=> faitsD[r.id]);
-      const cle = 'expld|' + i;
-      envois[cle] = ()=> ({ texte: promptPlancheExplorateurDecor(pl), imgs: [] });
-      const gestes = bouton('data-envoi="' + cle + '"', '📤 Envoyer à ChatGPT', !ok) + bouton('data-envoi-copie="' + cle + '"', '📋 Copier') + bouton('data-poser-expld="' + i + '"', ok ? '📷 Reposer la planche' : '📷 Poser la planche');
-      eh += tache(ok, '🏠 ' + esc(pl.nom) + ' : ' + pl.items.map(r=> esc(r.nom)).join(', '),
-        'Une seule image pour ' + pl.items.length + ' éléments. Le jeu la découpe et les pose à leur place dans le mini-jeu.',
-        '1. <b>📤 Envoyer à ChatGPT</b>, choisis ChatGPT, envoie.<br>2. Enregistre l\'image qu\'il te donne.<br>3. <b>📷 Poser la planche</b>, puis rouvre le mini-jeu.',
-        gestes, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + gestes + '</div>');
-    });
-    PLANCHES_EXPLORATEUR.forEach((pl, i)=>{
-      const ok = pl.robots.every(r=> faits[r.id]);
-      const cle = 'expl|' + i;
-      envois[cle] = ()=> ({ texte: promptPlancheExplorateur(pl), imgs: [] });
-      const gestes = bouton('data-envoi="' + cle + '"', '📤 Envoyer à ChatGPT', !ok) + bouton('data-envoi-copie="' + cle + '"', '📋 Copier') + bouton('data-poser-expl="' + i + '"', ok ? '📷 Reposer la planche' : '📷 Poser la planche');
-      eh += tache(ok, '🎮 Planche ' + (i + 1) + ' : ' + pl.robots.map(r=> esc(r.nom)).join(', '),
-        'Une seule image pour ' + pl.robots.length + ' robots. Le jeu la découpe et les met dans le mini-jeu.',
-        '1. <b>📤 Envoyer à ChatGPT</b>, choisis ChatGPT, envoie.<br>2. Enregistre l\'image qu\'il te donne.<br>3. <b>📷 Poser la planche</b>, puis rouvre le mini-jeu.',
-        gestes, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + gestes + '</div>');
-    });
-    liste.insertAdjacentHTML('beforeend', eh);
-  }
   if (ouvrirBrouillons.defilement) feuille.scrollTop = ouvrirBrouillons.defilement;
 
   /* --- Les gestes --- */
@@ -15089,21 +15111,6 @@ async function construireBrouillons(){
   sur('[data-poser-enplace]', async (b)=>{   // v806
     const [zid, pid] = b.dataset.poserEnplace.split('|');
     if (await poserMeubleEnPlace(zid, pid)) rouvrir();
-  });
-  sur('[data-poser-explp]', async (b)=>{   // v840
-    if (await poserPlanchePersos(+b.dataset.poserExplp)) rouvrir();
-  });
-  sur('[data-poser-expld]', async (b)=>{   // v839
-    if (await poserPlancheExplorateurDecor(+b.dataset.poserExpld)) rouvrir();
-  });
-  sur('[data-export-minijeu]', async (b)=>{   // v844
-    b.disabled = true; await exporterImagesMiniJeu(b); b.disabled = false;
-  });
-  sur('[data-modele-expl]', async (b)=>{   // v842
-    if (await lierModeleExplorateur(b.dataset.modeleExpl)) rouvrir();
-  });
-  sur('[data-poser-expl]', async (b)=>{   // v838
-    if (await poserPlancheExplorateur(+b.dataset.poserExpl)) rouvrir();
   });
   sur('[data-poser-pdz]', async (b)=>{   // v657
     const [zid, pid] = b.dataset.poserPdz.split('|');
