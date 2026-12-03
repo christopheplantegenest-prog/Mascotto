@@ -1676,7 +1676,7 @@ try { db.enablePersistence({ synchronizeTabs: true }).catch(function(e){ try { w
         <div class="brand">Masc<span>otto</span></div>
         <button class="icon-btn" id="editHubBtn" title="Édition" style="width:24px; height:24px; font-size:12px;">✏️</button>
         <button class="icon-btn" id="bibleBtn" title="Bible du jeu" style="width:24px; height:24px; font-size:12px;">📖</button>
-        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v843</span>
+        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v844</span>
       </div>
       <!-- v731 : ⚙️ rejoint la ligne de la marque, à côté de l'heure. -->
       <div style="display:flex; align-items:center; gap:8px;">
@@ -13679,6 +13679,56 @@ async function lierModeleExplorateur(id){
   showToast(mid ? r.nom + ' prend l\'image de ' + (((robotsModeles || []).find(x=> x.id === mid) || {}).nom || 'ton robot') + ' ✅ Rouvre le mini-jeu.' : r.nom + ' reprend son image de planche.');
   return true;
 }
+/* v844 : TOUTES les images du mini-jeu dans un seul fichier pour Claude — tes planches posées et tes
+   robots Mascotto (face, dos, 5 vues de déplacement, péché, stats). Claude les range comme fichiers du
+   mini-jeu sur GitHub : elles se chargent alors d'un coup, sans passer par la base. */
+function reduireImage(src, max){
+  return new Promise(res=>{
+    if (!src) return res('');
+    const im = new Image();
+    im.onload = ()=>{
+      const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
+      let u = ''; try { u = c.toDataURL('image/webp', 0.88); } catch(e){}
+      if (!/^data:image\/webp/.test(u)) u = c.toDataURL('image/png');
+      res(u);
+    };
+    im.onerror = ()=> res('');
+    im.src = src;
+  });
+}
+async function exporterImagesMiniJeu(bouton){
+  const etat = (t)=>{ if (bouton) bouton.textContent = t; };
+  const lib = bouton ? bouton.textContent : '';
+  try {
+    const out = { type:'mascotto-images-minijeu', version:1, date: new Date().toISOString(), planches:{ robots:{}, decors:{}, persos:{} }, liens: await explorateurModeles(), robots:[] };
+    etat('⏳ Planches…');
+    const [pr, pd, pp] = await Promise.all([explorateurImagesRobots(), explorateurImagesDecor(), explorateurImagesPersos()]);
+    for (const [k, u] of Object.entries(pr)) out.planches.robots[k] = await reduireImage(u, 256);
+    for (const [k, u] of Object.entries(pd)) out.planches.decors[k] = await reduireImage(u, 384);
+    for (const [k, u] of Object.entries(pp)) out.planches.persos[k] = await reduireImage(u, 128);
+    const modeles = (robotsModeles || []).filter(Boolean);
+    let n = 0;
+    for (const m of modeles){
+      n++; etat('⏳ Robots ' + n + '/' + modeles.length);
+      const fiche = { id:m.id, nom:m.nom || '', vice:m.vice || '', profil:m.profil || '', catalogue:m.catalogue || '', stats:m.stats || null, jeu:m.jeu || [], phrase:m.phraseNaissance || '', apparence:m.apparence || '', images:{} };
+      for (const cle of ['face', 'dos']){ const u = await urlModeleRobot(m, cle); if (u) fiche.images[cle] = await reduireImage(u, 256); }
+      if (m.vuesDeplacement) for (const [k, ref] of Object.entries(m.vuesDeplacement)){
+        if (!ref) continue;
+        let u = ''; try { u = /^data:/.test(ref) ? ref : (await internalizeSceneImage(ref)) || ''; } catch(e){}
+        if (u) fiche.images['marche_' + k] = await reduireImage(u, 192);
+      }
+      out.robots.push(fiche);
+    }
+    etat('⏳ Fichier…');
+    const ko = bibleTelecharger(out, 'mascotto-images-minijeu.json');
+    const avecImg = out.robots.filter(r=> r.images.face).length, avecMarche = out.robots.filter(r=> Object.keys(r.images).some(k=> k.startsWith('marche_'))).length;
+    showToast('📤 Fichier prêt (' + Math.round(ko / 1024 * 10) / 10 + ' Mo) : ' + avecImg + ' robots avec image, ' + avecMarche + ' avec vues de déplacement. Envoie-le à Claude.');
+  } catch(e){
+    showToast('Export impossible : ' + (e && e.message || e));
+  } finally { etat(lib); }
+}
 async function poserPlancheExplorateur(i){
   const pl = PLANCHES_EXPLORATEUR[i]; if (!pl) return false;
   const img = await choisirFichierImage();
@@ -14905,6 +14955,9 @@ async function construireBrouillons(){
     const faits = await explorateurRefsRobots(), faitsD = await explorateurRefsDecor(), faitsP = await explorateurRefsPersos(), liensM = await explorateurModeles();
     let eh = '<div style="font-weight:700; margin:14px 0 6px;">🎮 Explorateur — les images du mini-jeu</div>'
       + '<p class="meta" style="font-size:12px;">Tant qu\'une planche n\'est pas posée, le mini-jeu garde ses dessins en code. Commence par le décor : c\'est ce qu\'on voit le plus.</p>';
+    /* v844 : le fichier de toutes les images du mini-jeu, à envoyer à Claude */
+    eh += '<div style="margin:6px 0 10px;"><button type="button" class="btn-capture" data-export-minijeu style="width:100%;">📤 Images du mini-jeu pour Claude</button>'
+      + '<p class="meta" style="font-size:11px; margin:4px 0 0;">Un seul fichier avec tes planches posées et tous tes robots (face, dos, vues de déplacement). Envoie-le à Claude : il range les images dans le mini-jeu pour qu\'elles chargent d\'un coup.</p></div>';
     /* v842 : prendre tes robots de Mascotto (face + dos) au lieu de faire une planche */
     {
       const nomM = (mid)=> ((robotsModeles || []).find(x=> x.id === mid) || {}).nom;
@@ -15042,6 +15095,9 @@ async function construireBrouillons(){
   });
   sur('[data-poser-expld]', async (b)=>{   // v839
     if (await poserPlancheExplorateurDecor(+b.dataset.poserExpld)) rouvrir();
+  });
+  sur('[data-export-minijeu]', async (b)=>{   // v844
+    b.disabled = true; await exporterImagesMiniJeu(b); b.disabled = false;
   });
   sur('[data-modele-expl]', async (b)=>{   // v842
     if (await lierModeleExplorateur(b.dataset.modeleExpl)) rouvrir();
