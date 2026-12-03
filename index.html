@@ -1676,7 +1676,7 @@ try { db.enablePersistence({ synchronizeTabs: true }).catch(function(e){ try { w
         <div class="brand">Masc<span>otto</span></div>
         <button class="icon-btn" id="editHubBtn" title="Édition" style="width:24px; height:24px; font-size:12px;">✏️</button>
         <button class="icon-btn" id="bibleBtn" title="Bible du jeu" style="width:24px; height:24px; font-size:12px;">📖</button>
-        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v841</span>
+        <span class="meta" id="appVersionLabel" style="font-size:9px; opacity:.55; white-space:nowrap;">v842</span>
       </div>
       <!-- v731 : ⚙️ rejoint la ligne de la marque, à côté de l'heure. -->
       <div style="display:flex; align-items:center; gap:8px;">
@@ -13618,6 +13618,67 @@ async function explorateurImagesRobots(){
   for (const [id, ref] of Object.entries(refs)){ const u = await internalizeSceneImage(ref); if (u) out[id] = u; }
   return out;
 }
+/* v842 : un robot du mini-jeu peut prendre les images (face ET dos) d'un de tes modèles de robots Mascotto.
+   Le lien est rangé dans le même document (champ « modeles » : { idRobotMiniJeu: idModele }). */
+const ROBOTS_EXPLORATEUR = PLANCHES_EXPLORATEUR.flatMap(p=> p.robots).concat([{ id:'astralis', nom:'Astralis' }]);
+async function explorateurModeles(){
+  if (!scImagesCol) return {};
+  try { const d = await scImagesCol.doc(CLE_EXPLORATEUR).get(); return (d.exists && d.data().modeles) || {}; } catch(e){ return {}; }
+}
+async function urlModeleRobot(m, cle){
+  const u = urlImageModele(m, cle); if (u) return u;
+  if (cle === 'face' && m.faceImageUrl) return m.faceImageUrl;
+  if (m[cle + 'ImageRef']){ try { return (await internalizeSceneImage(m[cle + 'ImageRef'])) || ''; } catch(e){} }
+  return '';
+}
+/* appelé par le mini-jeu : { idRobot: { face, dos } } */
+async function explorateurImagesModeles(){
+  const liens = await explorateurModeles(), out = {};
+  for (const [id, mid] of Object.entries(liens)){
+    const m = (robotsModeles || []).find(x=> x.id === mid); if (!m) continue;
+    const face = await urlModeleRobot(m, 'face'); if (!face) continue;
+    out[id] = { face, dos: await urlModeleRobot(m, 'dos') };
+  }
+  return out;
+}
+/* la feuille de choix : tes modèles qui ont une image de face, avec leur image */
+function choisirModeleExplorateur(r, actuel){
+  return new Promise(res=>{
+    const esc = (t)=> String(t == null ? '' : t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+    const modeles = (robotsModeles || []).filter(m=> m && (m.faceImagePath || m.faceImageRef || m.faceImageDataUrl))
+      .sort((a, b)=> String(a.nom || '').localeCompare(String(b.nom || ''), 'fr'));
+    const fond = document.createElement('div');
+    fond.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,.6); display:flex; align-items:flex-end; justify-content:center;';
+    const carte = (id, nom, choisi)=> '<button type="button" data-m="' + esc(id) + '" style="display:flex; flex-direction:column; align-items:center; gap:4px; padding:6px; border-radius:10px; border:2px solid ' + (choisi ? 'var(--accent, #f59a23)' : 'rgba(255,255,255,.15)') + '; background:rgba(255,255,255,.06); color:inherit; font-size:12px;">'
+      + (id ? '<img data-img="' + esc(id) + '" style="width:64px; height:64px; object-fit:contain;">' : '<div style="width:64px; height:64px; display:flex; align-items:center; justify-content:center; font-size:11px; opacity:.7;">planche</div>')
+      + '<span>' + esc(nom) + '</span></button>';
+    fond.innerHTML = '<div style="max-height:85vh; overflow:auto; width:100%; max-width:560px; padding:14px; background:var(--card, #1d1f24); border-radius:14px 14px 0 0;">'
+      + '<div style="font-weight:700; margin-bottom:4px;">' + esc(r.nom) + ' : quel robot de Mascotto ?</div>'
+      + '<p class="meta" style="font-size:12px; margin:0 0 10px;">Le mini-jeu prend son image de face et son image de dos. ' + esc(r.nom) + ' garde son nom, son type et ses attaques.</p>'
+      + '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(86px, 1fr)); gap:8px;">'
+      + carte('', 'Aucun', !actuel) + modeles.map(m=> carte(m.id, m.nom || 'Sans nom', m.id === actuel)).join('')
+      + '</div><button type="button" data-fermer class="btn-secondary" style="width:100%; margin-top:12px;">Retour</button></div>';
+    document.body.appendChild(fond);
+    modeles.forEach(async m=>{ const el = fond.querySelector('img[data-img="' + CSS.escape(m.id) + '"]'); if (!el) return; const u = await urlModeleRobot(m, 'face'); if (u) el.src = u; });
+    /* le doigt qui ouvre la feuille ne doit pas choisir ce qui apparaît dessous : on attend qu'il se lève */
+    const ouverte = performance.now();
+    const fermer = (v)=>{ fond.remove(); res(v); };
+    fond.addEventListener('click', (e)=>{
+      if (performance.now() - ouverte < 350) return;
+      if (e.target === fond || e.target.closest('[data-fermer]')) return fermer(undefined);
+      const b = e.target.closest('[data-m]'); if (b) fermer(b.dataset.m);
+    });
+  });
+}
+async function lierModeleExplorateur(id){
+  const r = ROBOTS_EXPLORATEUR.find(x=> x.id === id); if (!r || !scImagesCol) return false;
+  const liens = await explorateurModeles();
+  const mid = await choisirModeleExplorateur(r, liens[id]);
+  if (mid === undefined) return false;
+  await scImagesCol.doc(CLE_EXPLORATEUR).set({ modeles: { [id]: mid ? mid : firebase.firestore.FieldValue.delete() }, updatedAt: Date.now() }, { merge:true });
+  showToast(mid ? r.nom + ' prend l\'image de ' + (((robotsModeles || []).find(x=> x.id === mid) || {}).nom || 'ton robot') + ' ✅ Rouvre le mini-jeu.' : r.nom + ' reprend son image de planche.');
+  return true;
+}
 async function poserPlancheExplorateur(i){
   const pl = PLANCHES_EXPLORATEUR[i]; if (!pl) return false;
   const img = await choisirFichierImage();
@@ -14841,9 +14902,19 @@ async function construireBrouillons(){
      Même méthode que les planches de décor : 📤 le prompt part, 📷 la planche revient, le jeu la découpe
      et range chaque robot (même échelle pour toute la planche) ; le mini-jeu les prend à son ouverture. */
   {
-    const faits = await explorateurRefsRobots(), faitsD = await explorateurRefsDecor(), faitsP = await explorateurRefsPersos();
+    const faits = await explorateurRefsRobots(), faitsD = await explorateurRefsDecor(), faitsP = await explorateurRefsPersos(), liensM = await explorateurModeles();
     let eh = '<div style="font-weight:700; margin:14px 0 6px;">🎮 Explorateur — les images du mini-jeu</div>'
       + '<p class="meta" style="font-size:12px;">Tant qu\'une planche n\'est pas posée, le mini-jeu garde ses dessins en code. Commence par le décor : c\'est ce qu\'on voit le plus.</p>';
+    /* v842 : prendre tes robots de Mascotto (face + dos) au lieu de faire une planche */
+    {
+      const nomM = (mid)=> ((robotsModeles || []).find(x=> x.id === mid) || {}).nom;
+      const puces = ROBOTS_EXPLORATEUR.map(r=> bouton('data-modele-expl="' + r.id + '"', esc(r.nom) + (liensM[r.id] && nomM(liensM[r.id]) ? ' → ' + esc(nomM(liensM[r.id])) : faits[r.id] ? ' · planche' : ' · dessin'))).join('');
+      const tous = ROBOTS_EXPLORATEUR.every(r=> liensM[r.id] || faits[r.id]);
+      eh += tache(tous, '🤖 Tes robots de Mascotto dans le mini-jeu',
+        'Touche un robot du mini-jeu et choisis l\'un de tes robots de Mascotto : il prend son image de face et de dos (plus besoin de planche pour lui).',
+        'Touche un nom, choisis le robot, puis rouvre le mini-jeu.',
+        puces, false, '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + puces + '</div>');
+    }
     PLANCHES_EXPLORATEUR_PERSOS.forEach((pl, i)=>{
       const ok = pl.items.every(r=> VUES_PERSO.every(v=> faitsP[r.id + ':' + v]));
       const cle = 'explp|' + i;
@@ -14971,6 +15042,9 @@ async function construireBrouillons(){
   });
   sur('[data-poser-expld]', async (b)=>{   // v839
     if (await poserPlancheExplorateurDecor(+b.dataset.poserExpld)) rouvrir();
+  });
+  sur('[data-modele-expl]', async (b)=>{   // v842
+    if (await lierModeleExplorateur(b.dataset.modeleExpl)) rouvrir();
   });
   sur('[data-poser-expl]', async (b)=>{   // v838
     if (await poserPlancheExplorateur(+b.dataset.poserExpl)) rouvrir();

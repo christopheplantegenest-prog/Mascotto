@@ -1,4 +1,4 @@
-const CACHE_NAME = "mascotto-v841";
+const CACHE_NAME = "mascotto-v842";
 const ASSETS = [
   "./",
   "./index.html",
