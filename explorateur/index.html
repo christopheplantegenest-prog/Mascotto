@@ -524,19 +524,18 @@ function audio(){
 /* le premier toucher réveille le son ; la musique repart dès que c'est fait (pas au toucher suivant) */
 function reveillerSon(){
   const c = audio(); if (!c) return;
-  const relancer = ()=>{ const p = SON.aJouer || SON.piste; SON.aJouer = null; if (p) musique(p, true); };
-  if (c.state === 'running'){ if (SON.aJouer) relancer(); return; }
-  c.resume().then(relancer).catch(()=>{});
+  if (c.state !== 'running') c.resume().catch(()=>{});
 }
 ['pointerdown', 'pointerup', 'touchend', 'click'].forEach(ev=> document.addEventListener(ev, reveillerSon, { capture:true }));
 /* un seul son à la fois : on rend le son au téléphone quand le mini-jeu se ferme (sinon, après plusieurs ouvertures, plus de son) */
 window.addEventListener('pagehide', ()=>{ try { if (SON.ctx) SON.ctx.close(); } catch(e){} });
 document.addEventListener('keydown', reveillerSon, { capture:true });
-document.addEventListener('visibilitychange', ()=>{ if (!document.hidden && SON.ctx && SON.ctx.state !== 'running') SON.ctx.resume().then(()=>{ if (SON.piste) musique(SON.piste, true); }).catch(()=>{}); });
+document.addEventListener('visibilitychange', ()=>{ if (!document.hidden && SON.ctx && SON.ctx.state !== 'running') SON.ctx.resume().catch(()=>{}); });
 function basculerSon(){
   SON.actif = !SON.actif;
   try { localStorage.setItem('explorateur-son', SON.actif ? 'oui' : 'non'); } catch(e){}
   if (SON.maitre) SON.maitre.gain.value = SON.actif ? 0.32 : 0;
+  if (typeof lecteur !== 'undefined') lecteur.muted = !SON.actif;
 }
 const FREQ = (n)=>{ // « C4 », « F#5 », « Bb3 »
   const m = /^([A-G])([#b]?)(\d)$/.exec(n); if (!m) return 0;
@@ -745,64 +744,92 @@ function noteSynth(freq, t, duree, opts){
 function grosseCaisse(t, v){ const c = SON.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.16);
   g.gain.setValueAtTime(0.32 * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22); o.connect(g); g.connect(SON.busMusique); o.start(t); o.stop(t + 0.25); }
 const hauteur = (n, oct)=> FREQ(n) * Math.pow(2, oct || 0);
-/* le gardien du son : toutes les secondes, il réveille le son s'il s'est endormi et relance la musique si elle s'est arrêtée */
-setInterval(()=>{
-  const c = SON.ctx; if (!c || !SON.actif) return;
-  if (c.state !== 'running' && c.state !== 'closed'){ c.resume().then(()=>{ if (SON.piste) musique(SON.piste, true); }).catch(()=>{}); return; }
-  if (SON.piste && PISTES[SON.piste] && !PISTES[SON.piste].unique && (!SON.minuterie || Date.now() - (SON.vivant || 0) > 2500)) musique(SON.piste, true);
-}, 1000);
-function etatSon(){
-  const c = SON.ctx;
-  if (!SON.actif) return 'coupé';
-  if (!c) return 'pas encore lancé';
-  if (SON.erreur) return 'erreur : ' + SON.erreur.slice(0, 40);
-  return c.state === 'running' ? (SON.minuterie ? 'musique « ' + SON.piste + ' »' : 'en marche') : c.state === 'suspended' ? 'bloqué par le téléphone' : c.state;
+/* La musique est maintenant PRÉ-ENREGISTRÉE : chaque piste est jouée une fois en silence (OfflineAudioContext),
+   transformée en fichier son, puis lue en boucle par un lecteur <audio> — le même genre de lecteur que la musique
+   de Mascotto, qui marche sur ton téléphone. Le direct (notes planifiées en continu) restait muet chez toi. */
+const VOLUME_MUSIQUE = 0.22, TAUX = 32000;
+const enregistrements = {};   // nom de piste → promesse d'une adresse de fichier son
+function planifierPas(P, pas, t, mel, tours, doubleCroche, pasParAccord){
+  const iAcc = Math.floor(pas / pasParAccord) % P.accords.length, acc = P.accords[iAcc], dansAcc = pas % pasParAccord, s = pas % 16;
+  if (dansAcc === 0 && P.nappe) acc.forEach(n=> noteSynth(hauteur(n), t, doubleCroche * pasParAccord * 0.98, { vol:P.nappe / acc.length * 2, attaque:0.5, relache:0.9, filtre:1400, ouvre:2600, desaccord:9, forme:'sawtooth' }));
+  const A = P.arpege;
+  if (A && (!A.clairsemé || hasard(pas * 7 + tours * 131)() > A.clairsemé)){
+    const n = acc[A.motif[s % A.motif.length] % acc.length];
+    if (A.double || s % 2 === 0) noteSynth(hauteur(n, A.octave), t, doubleCroche * (A.double ? 0.9 : 1.8), { vol:A.vol * 1.7, forme:A.forme, filtre:(A.filtre || 3000) * 1.4, pluck:true, relache:0.12 });
+  }
+  const B = P.basse;
+  if (B && B.motif[s]){ noteSynth(hauteur(acc[0], -1), t, doubleCroche * 1.6, { vol:B.vol * 1.4, forme:B.forme || 'triangle', filtre:B.forme === 'sawtooth' ? 900 : 1400, pluck:true, relache:0.06, sec:true });
+    noteSynth(hauteur(acc[0]), t, doubleCroche * 1.2, { vol:B.vol * 0.6, forme:'square', filtre:1200, pluck:true, relache:0.05, sec:true }); }
+  const D = P.batterie;
+  if (D){ if (D.grosse[s]) grosseCaisse(t, D.vol); if (D.caisse[s]) bruit(t, 0.14, 0.11 * D.vol, 2600, SON.busMusique); if (D.charley[s]) bruit(t, 0.03, 0.035 * D.vol, 9000, SON.busMusique); }
+  if (P.melodie && s % 2 === 0){ const m = mel[(pas / 2) % mel.length]; if (m >= 0) noteSynth(hauteur(acc[m % acc.length], 1), t, doubleCroche * 3, { vol:P.melodie.vol * 1.7, forme:'square', filtre:2600, attaque:0.02, relache:0.25, desaccord:5 }); }
 }
-function musique(nom, force){
-  if (!force && SON.piste === nom) return;
-  SON.piste = nom; SON.vivant = Date.now();
-  if (SON.minuterie){ clearInterval(SON.minuterie); SON.minuterie = null; }
-  const c = audio();
-  if (!nom) return;
-  if (!c || c.state !== 'running'){ SON.aJouer = nom; return; }
-  const P = PISTES[nom]; if (!P) return;
-  SON.busMusique.gain.value = 0.45;
-  const doubleCroche = 60 / P.tempo / 4, pasParAccord = 16 * P.mesures;
-  // le motif mélodique de la piste : toujours le même, pour qu'on le reconnaisse
-  const mel = [];
-  if (P.melodie){ const r = hasard(P.melodie.graine); for (let i = 0; i < 32; i++) mel.push(r() < P.melodie.densite ? Math.floor(r() * 4) : -1); }
-  let pas = 0, t0 = c.currentTime + 0.12, tours = 0;
-  const piste = nom;
-  SON.minuterie = setInterval(()=>{ try {
-    if (SON.piste !== piste) return;
-    SON.vivant = Date.now();
-    // si le téléphone a mis le jeu en pause un moment, on repart de maintenant (sinon toutes les notes en retard partent d'un coup)
-    if (t0 < c.currentTime - 0.25) t0 = c.currentTime + 0.05;
-    const fin = c.currentTime + 0.3;
-    while (t0 < fin){
-      const iAcc = Math.floor(pas / pasParAccord) % P.accords.length, acc = P.accords[iAcc], dansAcc = pas % pasParAccord, s = pas % 16, t = t0;
-      if (P.unique && Math.floor(pas / pasParAccord) >= P.unique){ clearInterval(SON.minuterie); SON.minuterie = null; return; }
-      // la nappe, posée au début de chaque accord
-      if (dansAcc === 0 && P.nappe) acc.forEach(n=> noteSynth(hauteur(n), t, doubleCroche * pasParAccord * 0.98, { vol:P.nappe / acc.length * 2, attaque:0.5, relache:0.9, filtre:1400, ouvre:2600, desaccord:9, forme:'sawtooth' }));
-      // l'arpège
-      const A = P.arpege;
-      if (A && (!A.clairsemé || hasard(pas * 7 + tours * 131)() > A.clairsemé)){
-        const n = acc[A.motif[s % A.motif.length] % acc.length];
-        if (A.double || s % 2 === 0) noteSynth(hauteur(n, A.octave), t, doubleCroche * (A.double ? 0.9 : 1.8), { vol:A.vol * 1.7, forme:A.forme, filtre:(A.filtre || 3000) * 1.4, pluck:true, relache:0.12 });
-      }
-      // la basse
-      const B = P.basse;
-      if (B && B.motif[s]){ noteSynth(hauteur(acc[0], -1), t, doubleCroche * 1.6, { vol:B.vol * 1.4, forme:B.forme || 'triangle', filtre:B.forme === 'sawtooth' ? 900 : 1400, pluck:true, relache:0.06, sec:true });
-        noteSynth(hauteur(acc[0]), t, doubleCroche * 1.2, { vol:B.vol * 0.6, forme:'square', filtre:1200, pluck:true, relache:0.05, sec:true }); }   // la même note une octave plus haut : on l'entend sur un haut-parleur de téléphone
-      // la batterie
-      const D = P.batterie;
-      if (D){ if (D.grosse[s]) grosseCaisse(t, D.vol); if (D.caisse[s]) bruit(t, 0.14, 0.11 * D.vol, 2600, SON.busMusique); if (D.charley[s]) bruit(t, 0.03, 0.035 * D.vol, 9000, SON.busMusique); }
-      // le motif mélodique, une note sur deux temps forts
-      if (P.melodie && s % 2 === 0){ const m = mel[(pas / 2) % mel.length]; if (m >= 0) noteSynth(hauteur(acc[m % acc.length], 1), t, doubleCroche * 3, { vol:P.melodie.vol * 1.7, forme:'square', filtre:2600, attaque:0.02, relache:0.25, desaccord:5 }); }
-      pas++; t0 += doubleCroche; if (pas % (pasParAccord * P.accords.length) === 0) tours++;
+function enWav(buf){
+  const n = buf.length, nc = buf.numberOfChannels, octets = 44 + n * nc * 2, v = new DataView(new ArrayBuffer(octets));
+  const ecr = (o, txt)=>{ for (let i = 0; i < txt.length; i++) v.setUint8(o + i, txt.charCodeAt(i)); };
+  ecr(0, 'RIFF'); v.setUint32(4, octets - 8, true); ecr(8, 'WAVE'); ecr(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nc, true);
+  v.setUint32(24, buf.sampleRate, true); v.setUint32(28, buf.sampleRate * nc * 2, true); v.setUint16(32, nc * 2, true); v.setUint16(34, 16, true); ecr(36, 'data'); v.setUint32(40, n * nc * 2, true);
+  const ch = []; for (let k = 0; k < nc; k++) ch.push(buf.getChannelData(k));
+  let o = 44; for (let i = 0; i < n; i++) for (let k = 0; k < nc; k++){ const x = Math.max(-1, Math.min(1, ch[k][i])); v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true); o += 2; }
+  return new Blob([v], { type:'audio/wav' });
+}
+function enregistrer(nom){
+  if (enregistrements[nom]) return enregistrements[nom];
+  return (enregistrements[nom] = (async ()=>{
+    const P = PISTES[nom]; if (!P) return null;
+    const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!Off) return null;
+    const dc = 60 / P.tempo / 4, pasParAccord = 16 * P.mesures, total = pasParAccord * (P.unique || P.accords.length), duree = total * dc, queue = 3;
+    const off = new Off(2, Math.ceil((duree + queue) * TAUX), TAUX);
+    const garde = { ctx:SON.ctx, bus:SON.busMusique, espace:SON.espace, tampon:tamponBruit };
+    try {
+      SON.ctx = off; SON.espace = null; tamponBruit = null;
+      SON.busMusique = off.createGain(); SON.busMusique.gain.value = VOLUME_MUSIQUE; SON.busMusique.connect(off.destination);
+      const mel = []; if (P.melodie){ const r = hasard(P.melodie.graine); for (let i = 0; i < 32; i++) mel.push(r() < P.melodie.densite ? Math.floor(r() * 4) : -1); }
+      for (let pas = 0; pas < total; pas++) planifierPas(P, pas, pas * dc, mel, 0, dc, pasParAccord);
+    } finally { SON.ctx = garde.ctx; SON.busMusique = garde.bus; SON.espace = garde.espace; tamponBruit = garde.tampon; }
+    const buf = await off.startRendering();
+    let sortie = buf;
+    if (!P.unique){   // la queue (écho, réverbération) revient sur le début : la boucle ne s'entend pas
+      const n = Math.floor(duree * TAUX); sortie = new AudioBuffer({ length:n, numberOfChannels:2, sampleRate:TAUX });
+      for (let k = 0; k < 2; k++){ const src = buf.getChannelData(k), dst = sortie.getChannelData(k); dst.set(src.subarray(0, n)); for (let i = 0; i < buf.length - n && i < n; i++) dst[i] += src[n + i]; }
     }
-  } catch(e){ SON.erreur = (e && e.message) || String(e); } }, 60);
+    // toutes les pistes au même niveau : les calmes ne disparaissent plus sur un haut-parleur de téléphone
+    let pic = 0; for (let k = 0; k < 2; k++){ const d = sortie.getChannelData(k); for (let i = 0; i < d.length; i++){ const x = Math.abs(d[i]); if (x > pic) pic = x; } }
+    const k = pic > 0 ? Math.min(4, 0.38 / pic) : 1;
+    if (k !== 1) for (let c2 = 0; c2 < 2; c2++){ const d = sortie.getChannelData(c2); for (let i = 0; i < d.length; i++) d[i] *= k; }
+    return URL.createObjectURL(enWav(sortie));
+  })());
 }
+const lecteur = new Audio(); lecteur.preload = 'auto';
+function etatSon(){
+  if (!SON.actif) return 'coupé';
+  if (SON.erreur) return 'erreur : ' + SON.erreur.slice(0, 40);
+  if (!SON.piste) return 'silence';
+  if (!enregistrements[SON.piste]) return 'préparation…';
+  return lecteur.paused ? (SON.aJouer ? 'touche l\'écran pour la musique' : 'en attente') : 'musique « ' + SON.piste + ' »';
+}
+async function musique(nom, force){
+  if (!force && SON.piste === nom) return;
+  SON.piste = nom;
+  if (SON.minuterie){ clearInterval(SON.minuterie); SON.minuterie = null; }
+  lecteur.pause();
+  if (!nom || !PISTES[nom]) return;
+  audio();   // les bruitages restent en direct
+  let url = null;
+  try { url = await enregistrer(nom); } catch(e){ SON.erreur = (e && e.message) || String(e); return; }
+  if (!url || SON.piste !== nom) return;
+  if (lecteur.src !== url) lecteur.src = url;
+  lecteur.loop = !PISTES[nom].unique; lecteur.volume = 1; lecteur.muted = !SON.actif;
+  try { lecteur.currentTime = 0; } catch(e){}
+  lecteur.play().then(()=>{ SON.aJouer = null; }).catch(()=>{ SON.aJouer = nom; });
+}
+/* à chaque toucher : si la musique attend un geste, elle part */
+['pointerup', 'touchend', 'click', 'keydown'].forEach(ev=> document.addEventListener(ev, ()=>{
+  if (SON.aJouer && SON.aJouer === SON.piste && lecteur.paused){ lecteur.play().then(()=>{ SON.aJouer = null; }).catch(()=>{}); }
+}, { capture:true }));
+document.addEventListener('visibilitychange', ()=>{ if (document.hidden) lecteur.pause(); else if (SON.piste && SON.actif && PISTES[SON.piste] && !PISTES[SON.piste].unique) lecteur.play().catch(()=>{ SON.aJouer = SON.piste; }); });
+/* les musiques de combat sont préparées à l'avance, pour que le combat démarre en musique */
+setTimeout(()=> ['combat', 'dresseur', 'victoire'].reduce((p, n)=> p.then(()=> enregistrer(n)).catch(()=>{}), Promise.resolve()), 4000);
 
 /* ---------- Les robots, leurs attaques, les types ---------- */
 /* LES TYPES (8) : qui frappe fort (×2) et qui résiste (×½). Le triangle de départ reste :
