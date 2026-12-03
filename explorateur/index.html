@@ -528,7 +528,9 @@ function reveillerSon(){
   if (c.state === 'running'){ if (SON.aJouer) relancer(); return; }
   c.resume().then(relancer).catch(()=>{});
 }
-document.addEventListener('pointerdown', reveillerSon, { capture:true });
+['pointerdown', 'pointerup', 'touchend', 'click'].forEach(ev=> document.addEventListener(ev, reveillerSon, { capture:true }));
+/* un seul son à la fois : on rend le son au téléphone quand le mini-jeu se ferme (sinon, après plusieurs ouvertures, plus de son) */
+window.addEventListener('pagehide', ()=>{ try { if (SON.ctx) SON.ctx.close(); } catch(e){} });
 document.addEventListener('keydown', reveillerSon, { capture:true });
 document.addEventListener('visibilitychange', ()=>{ if (!document.hidden && SON.ctx && SON.ctx.state !== 'running') SON.ctx.resume().then(()=>{ if (SON.piste) musique(SON.piste, true); }).catch(()=>{}); });
 function basculerSon(){
@@ -713,7 +715,7 @@ const PISTES = {
 function effetsMusique(){
   const c = SON.ctx;
   if (SON.espace) return SON.espace;
-  const entree = c.createGain(); entree.gain.value = 1.4;
+  const entree = c.createGain(); entree.gain.value = 2.4;
   const ret = c.createDelay(1); ret.delayTime.value = 0.36;
   const retour = c.createGain(); retour.gain.value = 0.32;
   const filtreRet = c.createBiquadFilter(); filtreRet.type = 'lowpass'; filtreRet.frequency.value = 2400;
@@ -751,6 +753,7 @@ function musique(nom, force){
   if (!nom) return;
   if (!c || c.state !== 'running'){ SON.aJouer = nom; return; }
   const P = PISTES[nom]; if (!P) return;
+  SON.busMusique.gain.value = 0.45;
   const doubleCroche = 60 / P.tempo / 4, pasParAccord = 16 * P.mesures;
   // le motif mélodique de la piste : toujours le même, pour qu'on le reconnaisse
   const mel = [];
@@ -764,21 +767,22 @@ function musique(nom, force){
       const iAcc = Math.floor(pas / pasParAccord) % P.accords.length, acc = P.accords[iAcc], dansAcc = pas % pasParAccord, s = pas % 16, t = t0;
       if (P.unique && Math.floor(pas / pasParAccord) >= P.unique){ clearInterval(SON.minuterie); SON.minuterie = null; return; }
       // la nappe, posée au début de chaque accord
-      if (dansAcc === 0 && P.nappe) acc.forEach(n=> noteSynth(hauteur(n), t, doubleCroche * pasParAccord * 0.98, { vol:P.nappe / acc.length * 2, attaque:0.5, relache:0.9, filtre:700, ouvre:1300, desaccord:9, forme:'sawtooth' }));
+      if (dansAcc === 0 && P.nappe) acc.forEach(n=> noteSynth(hauteur(n), t, doubleCroche * pasParAccord * 0.98, { vol:P.nappe / acc.length * 2, attaque:0.5, relache:0.9, filtre:1400, ouvre:2600, desaccord:9, forme:'sawtooth' }));
       // l'arpège
       const A = P.arpege;
       if (A && (!A.clairsemé || hasard(pas * 7 + tours * 131)() > A.clairsemé)){
         const n = acc[A.motif[s % A.motif.length] % acc.length];
-        if (A.double || s % 2 === 0) noteSynth(hauteur(n, A.octave), t, doubleCroche * (A.double ? 0.9 : 1.8), { vol:A.vol, forme:A.forme, filtre:A.filtre || 3000, pluck:true, relache:0.12 });
+        if (A.double || s % 2 === 0) noteSynth(hauteur(n, A.octave), t, doubleCroche * (A.double ? 0.9 : 1.8), { vol:A.vol * 1.7, forme:A.forme, filtre:(A.filtre || 3000) * 1.4, pluck:true, relache:0.12 });
       }
       // la basse
       const B = P.basse;
-      if (B && B.motif[s]) noteSynth(hauteur(acc[0], -1), t, doubleCroche * 1.6, { vol:B.vol, forme:B.forme || 'triangle', filtre:B.forme === 'sawtooth' ? 600 : 900, pluck:true, relache:0.06, sec:true });
+      if (B && B.motif[s]){ noteSynth(hauteur(acc[0], -1), t, doubleCroche * 1.6, { vol:B.vol * 1.4, forme:B.forme || 'triangle', filtre:B.forme === 'sawtooth' ? 900 : 1400, pluck:true, relache:0.06, sec:true });
+        noteSynth(hauteur(acc[0]), t, doubleCroche * 1.2, { vol:B.vol * 0.6, forme:'square', filtre:1200, pluck:true, relache:0.05, sec:true }); }   // la même note une octave plus haut : on l'entend sur un haut-parleur de téléphone
       // la batterie
       const D = P.batterie;
       if (D){ if (D.grosse[s]) grosseCaisse(t, D.vol); if (D.caisse[s]) bruit(t, 0.14, 0.11 * D.vol, 2600, SON.busMusique); if (D.charley[s]) bruit(t, 0.03, 0.035 * D.vol, 9000, SON.busMusique); }
       // le motif mélodique, une note sur deux temps forts
-      if (P.melodie && s % 2 === 0){ const m = mel[(pas / 2) % mel.length]; if (m >= 0) noteSynth(hauteur(acc[m % acc.length], 1), t, doubleCroche * 3, { vol:P.melodie.vol, forme:'square', filtre:1800, attaque:0.02, relache:0.25, desaccord:5 }); }
+      if (P.melodie && s % 2 === 0){ const m = mel[(pas / 2) % mel.length]; if (m >= 0) noteSynth(hauteur(acc[m % acc.length], 1), t, doubleCroche * 3, { vol:P.melodie.vol * 1.7, forme:'square', filtre:2600, attaque:0.02, relache:0.25, desaccord:5 }); }
       pas++; t0 += doubleCroche; if (pas % (pasParAccord * P.accords.length) === 0) tours++;
     }
   }, 60);
