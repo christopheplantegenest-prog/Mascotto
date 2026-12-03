@@ -745,9 +745,22 @@ function noteSynth(freq, t, duree, opts){
 function grosseCaisse(t, v){ const c = SON.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.16);
   g.gain.setValueAtTime(0.32 * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22); o.connect(g); g.connect(SON.busMusique); o.start(t); o.stop(t + 0.25); }
 const hauteur = (n, oct)=> FREQ(n) * Math.pow(2, oct || 0);
+/* le gardien du son : toutes les secondes, il réveille le son s'il s'est endormi et relance la musique si elle s'est arrêtée */
+setInterval(()=>{
+  const c = SON.ctx; if (!c || !SON.actif) return;
+  if (c.state !== 'running' && c.state !== 'closed'){ c.resume().then(()=>{ if (SON.piste) musique(SON.piste, true); }).catch(()=>{}); return; }
+  if (SON.piste && PISTES[SON.piste] && !PISTES[SON.piste].unique && (!SON.minuterie || Date.now() - (SON.vivant || 0) > 2500)) musique(SON.piste, true);
+}, 1000);
+function etatSon(){
+  const c = SON.ctx;
+  if (!SON.actif) return 'coupé';
+  if (!c) return 'pas encore lancé';
+  if (SON.erreur) return 'erreur : ' + SON.erreur.slice(0, 40);
+  return c.state === 'running' ? (SON.minuterie ? 'musique « ' + SON.piste + ' »' : 'en marche') : c.state === 'suspended' ? 'bloqué par le téléphone' : c.state;
+}
 function musique(nom, force){
   if (!force && SON.piste === nom) return;
-  SON.piste = nom;
+  SON.piste = nom; SON.vivant = Date.now();
   if (SON.minuterie){ clearInterval(SON.minuterie); SON.minuterie = null; }
   const c = audio();
   if (!nom) return;
@@ -760,8 +773,11 @@ function musique(nom, force){
   if (P.melodie){ const r = hasard(P.melodie.graine); for (let i = 0; i < 32; i++) mel.push(r() < P.melodie.densite ? Math.floor(r() * 4) : -1); }
   let pas = 0, t0 = c.currentTime + 0.12, tours = 0;
   const piste = nom;
-  SON.minuterie = setInterval(()=>{
+  SON.minuterie = setInterval(()=>{ try {
     if (SON.piste !== piste) return;
+    SON.vivant = Date.now();
+    // si le téléphone a mis le jeu en pause un moment, on repart de maintenant (sinon toutes les notes en retard partent d'un coup)
+    if (t0 < c.currentTime - 0.25) t0 = c.currentTime + 0.05;
     const fin = c.currentTime + 0.3;
     while (t0 < fin){
       const iAcc = Math.floor(pas / pasParAccord) % P.accords.length, acc = P.accords[iAcc], dansAcc = pas % pasParAccord, s = pas % 16, t = t0;
@@ -785,7 +801,7 @@ function musique(nom, force){
       if (P.melodie && s % 2 === 0){ const m = mel[(pas / 2) % mel.length]; if (m >= 0) noteSynth(hauteur(acc[m % acc.length], 1), t, doubleCroche * 3, { vol:P.melodie.vol * 1.7, forme:'square', filtre:2600, attaque:0.02, relache:0.25, desaccord:5 }); }
       pas++; t0 += doubleCroche; if (pas % (pasParAccord * P.accords.length) === 0) tours++;
     }
-  }, 60);
+  } catch(e){ SON.erreur = (e && e.message) || String(e); } }, 60);
 }
 
 /* ---------- Les robots, leurs attaques, les types ---------- */
@@ -1635,7 +1651,7 @@ async function ouvrirMenuPrincipal(){
   await scene(async ()=>{
     for (;;){
       const h = new Date();
-      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', 'SON : ' + (SON.actif ? 'OUI' : 'NON'), 'NOUVELLE PARTIE', 'FERMER'], { haut:true,
+      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', { html:'SON : ' + (SON.actif ? 'OUI' : 'NON') + '<small>' + etatSon() + '</small>' }, 'NOUVELLE PARTIE', 'FERMER'], { haut:true,
         titre: String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') + (estNuit() ? ' · nuit' : ' · jour') });
       if (c === 0) await menuEquipe(false);
       else if (c === 1) await menuSac(false);
