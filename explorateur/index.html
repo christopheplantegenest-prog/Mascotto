@@ -1063,16 +1063,19 @@ ecranEl.addEventListener('pointerdown', (e)=>{
   if (o){ if (o.annuler && performance.now() - o.ouvertA > 300){ gardeJusqua = performance.now() + 250; o.annuler(); } return; }
   if (dialogue){ if (performance.now() - dialogue.ouvertA > 150){ gardeJusqua = performance.now() + 120; entree.aAppui = true; } return; }
   if (mode !== 'monde' || occupe) return;
-  doigtPose = true; doigtGlisse = false; doigtDepart = { x:e.clientX, y:e.clientY }; viser = caseSousLeDoigt(e); planifier(viser);
+  doigtPose = true; doigtGlisse = false; doigtDepart = { x:e.clientX, y:e.clientY }; viser = caseSousLeDoigt(e);
+  if (modeTrace){ traceDebut(viser); return; }
+  planifier(viser);
 });
 ecranEl.addEventListener('pointermove', (e)=>{
   if (!doigtPose || mode !== 'monde' || occupe || dialogue || pile.length) return;
   // le doigt doit vraiment glisser (plus d'une demi-case) : un doigt qu'on lève en tremblant ne change pas la cible
   if (!doigtGlisse){ if (Math.hypot(e.clientX - doigtDepart.x, e.clientY - doigtDepart.y) < 24) return; doigtGlisse = true; }
   const c = caseSousLeDoigt(e);
+  if (modeTrace){ traceAjoute(c); return; }
   if (!viser || c.x !== viser.x || c.y !== viser.y){ viser = c; planifier(c); }
 });
-['pointerup', 'pointercancel', 'pointerleave'].forEach(ev=> ecranEl.addEventListener(ev, ()=>{ doigtPose = false; }));
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev=> ecranEl.addEventListener(ev, ()=>{ const etait = doigtPose; doigtPose = false; if (etait && modeTrace) traceFin(); }));
 document.getElementById('boutonMenu').addEventListener('pointerdown', (e)=>{ e.preventDefault(); e.stopPropagation(); entree.menuAppui = true; });
 
 /* le trajet : une liste de directions, plus ce qu'on fait en arrivant */
@@ -1093,8 +1096,8 @@ function passable(x, y){
 /* plus court chemin (case par case) vers une des cases d'arrivée */
 /* d'où part le trajet : la case où le personnage arrive s'il est en train de marcher */
 function origine(){ return joueur.t < 1 ? [joueur.vx, joueur.vy] : [joueur.cx, joueur.cy]; }
-function cheminVers(arrivees){
-  const [ORX, ORY] = origine();
+function cheminVers(arrivees, depuis){
+  const [ORX, ORY] = depuis || origine();
   const cle = (x, y)=> x + ',' + y, buts = new Set(arrivees.map(([x, y])=> cle(x, y)));
   const depart = cle(ORX, ORY);
   if (buts.has(depart)) return [];
@@ -1151,6 +1154,7 @@ function planifier(c){
 /* un pas du trajet ; rend true si le personnage est parti */
 function pasDuChemin(){
   if (!chemin.length){
+    if (auBout && auBout.toucher){ const c = auBout.toucher; auBout = null; trace = []; planifier(c); return chemin.length ? pasDuChemin() : false; }
     if (auBout){ const a = auBout; auBout = null; joueur.dir = a.regarde; interagir(); }
     return false;
   }
@@ -1510,7 +1514,7 @@ async function ouvrirMenuPrincipal(){
   await scene(async ()=>{
     for (;;){
       const h = new Date();
-      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', 'SON : ' + (SON.actif ? 'OUI' : 'NON'), 'NOUVELLE PARTIE', 'FERMER'], { haut:true,
+      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', 'SON : ' + (SON.actif ? 'OUI' : 'NON'), 'NOUVELLE PARTIE', 'DÉPLACEMENT : ' + (modeTrace ? 'TRACÉ' : 'TOUCHER'), 'FERMER'], { haut:true,
         titre: String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') + (estNuit() ? ' · nuit' : ' · jour') });
       if (c === 0) await menuEquipe(false);
       else if (c === 1) await menuSac(false);
@@ -1518,6 +1522,7 @@ async function ouvrirMenuPrincipal(){
       else if (c === 3) await carteDresseur();
       else if (c === 4){ basculerSon(); if (SON.actif) musique(zone.musique, true); }
       else if (c === 5){ if (await question('Tout effacer et recommencer ?', ['Non', 'Oui']) === 1){ D = partieNeuve(); demarrerPartie(); return; } }
+      else if (c === 6){ basculerTrace(); await parle(modeTrace ? ['Déplacement au tracé : dessine le chemin du doigt, ton personnage le suit.', 'Un simple toucher marche toujours pour aller quelque part ou parler.'] : ['Déplacement au toucher : touche une case, ton personnage y va tout seul.']); }
       else return;
     }
   });
@@ -2793,6 +2798,64 @@ ZONES.centre3.pnj.push(
       ? ['Orsolya a refusé de vendre le cristal de son arène. Toute la ville en parle.', 'À Aurum, refuser de l\'argent, c\'est presque une révolution.']
       : ['À Aurum, le soin est gratuit. C\'est bien la seule chose gratuite ici.', 'L\'arène d\'Orsolya joue l\'Avarice : des robots qui encaissent et qui volent tes forces. L\'Envie les fait tomber.'] },
 );
+/* =====================================================================================
+   LE DÉPLACEMENT AU TRACÉ (option du MENU) : on dessine le chemin du doigt, le héros le suit.
+   Un simple toucher garde le comportement habituel (aller, parler, entrer).
+   Le trait passe par des cases ; entre deux cases du trait, le héros prend le plus court
+   (il contourne un petit obstacle). La dernière case compte comme un toucher : parler, entrer…
+   ===================================================================================== */
+let modeTrace = false, trace = [], traceEnCours = false;
+try { modeTrace = localStorage.getItem('explorateur-trace') === 'oui'; } catch(e){}
+function basculerTrace(){ modeTrace = !modeTrace; try { localStorage.setItem('explorateur-trace', modeTrace ? 'oui' : 'non'); } catch(e){} }
+function traceDebut(c){ trace = [{ x:c.x, y:c.y }]; traceEnCours = true; }
+function traceAjoute(c){
+  if (!traceEnCours) return;
+  let d = trace[trace.length - 1];
+  if (d.x === c.x && d.y === c.y) return;
+  // le doigt va vite : on bouche les trous case par case (d'abord le plus grand écart)
+  while (d.x !== c.x || d.y !== c.y){
+    const dx = c.x - d.x, dy = c.y - d.y;
+    d = Math.abs(dx) >= Math.abs(dy) ? { x:d.x + Math.sign(dx), y:d.y } : { x:d.x, y:d.y + Math.sign(dy) };
+    const i = trace.findIndex(p=> p.x === d.x && p.y === d.y);
+    if (i >= 0 && i === trace.length - 2) trace.pop();   // on revient sur ses pas : on efface le bout
+    else trace.push(d);
+  }
+}
+function traceFin(){
+  if (!traceEnCours) return; traceEnCours = false;
+  if (mode !== 'monde' || occupe || dialogue || pile.length){ trace = []; return; }
+  if (trace.length < 3){ const c = trace[trace.length - 1]; trace = []; planifier(c); return; }   // un toucher (ou presque)
+  const fin = trace[trace.length - 1];
+  // les cases du trait où l'on peut marcher ; le trait peut partir d'ailleurs que du héros
+  const pts = trace.filter((p, i)=> i < trace.length - 1 && passable(p.x, p.y));
+  let [px, py] = origine(); const dirs = [];
+  for (const p of pts){
+    if (p.x === px && p.y === py) continue;
+    const ch = cheminVers([[p.x, p.y]], [px, py]);
+    if (ch === null || ch.length > 12) continue;            // case hors d'atteinte : on la saute
+    ch.forEach(d=>{ dirs.push(d); px += DIRS[d][0]; py += DIRS[d][1]; });
+  }
+  chemin = dirs; cheminCourse = dirs.length > 6; viser = fin;
+  auBout = { toucher:{ x:fin.x, y:fin.y } };
+  trace = trace.slice();   // on garde le trait affiché pendant la marche ; il s'efface case par case
+}
+/* le trait, dessiné sur le sol : lumineux pendant qu'on dessine, puis il s'efface derrière le héros */
+function dessinerTrace(temps, camX, camY){
+  if (!trace.length) return;
+  if (!traceEnCours){   // on retire les cases déjà parcourues
+    const i = trace.findIndex(p=> p.x === joueur.cx && p.y === joueur.cy);
+    if (i >= 0) trace.splice(0, i + 1);
+    if (!chemin.length && !auBout){ trace = []; return; }
+  }
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const pt = (p)=> [p.x * T + T / 2 - camX, p.y * T + T / 2 - camY];
+  [[7, 'rgba(40,200,255,0.25)'], [3, 'rgba(160,240,255,0.9)']].forEach(([l, c])=>{
+    ctx.strokeStyle = c; ctx.lineWidth = l; ctx.beginPath();
+    trace.forEach((p, i)=>{ const [x, y] = pt(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (trace.length === 1){ const [x, y] = pt(trace[0]); ctx.lineTo(x + 0.1, y); } ctx.stroke(); });
+  const [fx, fy] = pt(trace[trace.length - 1]), k = (Math.sin(temps / 150) + 1) / 2;
+  ctx.fillStyle = 'rgba(255,255,255,' + (0.6 + 0.4 * k) + ')'; ctx.beginPath(); ctx.arc(fx, fy, 3 + k * 1.5, 0, 7); ctx.fill();
+  ctx.restore();
+}
 
 /* =====================================================================================
    LES FONDS DE COMBAT : un décor par lieu, en plusieurs couches (planète-colonie futuriste)
@@ -3568,6 +3631,7 @@ function dessinerMonde(temps){
   // la case visée (petit repère qui pulse)
   if (viser && (chemin.length || auBout)){ const k = (Math.sin(temps / 120) + 1) / 2, m = 2 + Math.round(k * 2);
     ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1; ctx.strokeRect(viser.x * T - camX + m + 0.5, viser.y * T - camY + m + 0.5, T - 2 * m - 1, T - 2 * m - 1); }
+  dessinerTrace(temps, camX, camY);
   // objets, meubles, bâtiments et personnages, triés de haut en bas
   const objets = [];
   zone.decors.forEach(d=>{ if (d.visible && !d.visible()) return;
