@@ -537,6 +537,7 @@ function basculerSon(){
   SON.actif = !SON.actif;
   try { localStorage.setItem('explorateur-son', SON.actif ? 'oui' : 'non'); } catch(e){}
   if (SON.maitre) SON.maitre.gain.value = SON.actif ? 0.32 : 0;
+  if (!SON.actif && SON.minuterie){ clearInterval(SON.minuterie); SON.minuterie = null; }
   if (typeof lecteur !== 'undefined') lecteur.muted = !SON.actif;
 }
 const FREQ = (n)=>{ // « C4 », « F#5 », « Bb3 »
@@ -636,8 +637,8 @@ function musique(nom, force){
   if (!force && SON.piste === nom) return;
   SON.piste = nom;
   if (SON.minuterie){ clearInterval(SON.minuterie); SON.minuterie = null; }
+  if (!nom || !SON.actif) return;   // son coupé : aucune minuterie qui tourne pour rien
   const c = audio();
-  if (!nom) return;
   if (!c || c.state !== 'running'){ SON.aJouer = nom; return; }
   const P = MUSIQUES[nom]; if (!P) return;
   const nuit = typeof estNuit === 'function' && estNuit() && ['bourg','route','ville'].includes(nom);
@@ -648,7 +649,7 @@ function musique(nom, force){
   const piste = nom;
   SON.minuterie = setInterval(()=>{
     if (SON.piste !== piste) return;
-    const fin = c.currentTime + 0.25;
+    const fin = c.currentTime + 0.6;   // on prévoit large : moins de réveils, pas de craquements quand le jeu est chargé
     for (const v of voix){
       while (v.t < fin){
         if (v.i >= v.notes.length){ if (P.unique){ clearInterval(SON.minuterie); SON.minuterie = null; return; } v.i = 0; }
@@ -658,7 +659,7 @@ function musique(nom, force){
         v.t += duree;
       }
     }
-  }, 60);
+  }, 180);
 }
 
 /* ---------- Les robots, leurs attaques, les types ---------- */
@@ -1450,6 +1451,7 @@ async function parlerA(p){
     if (D.drapeaux[dr.drapeau]){ if (dr.cadeauApres) await dr.cadeauApres(); await parle(dr.apres); return; }
     if (!D.equipe.some(r=> r.pv > 0)){ await parle([dr.nom + ' : Reviens quand tes robots seront en forme !']); return; }
     await parle(dr.avant);
+    if (!dr.coul) dr.coul = def.coul;
     const gagne = await combattre(dr.robots.map(([e, n])=> nouveauRobot(e, n)), dr);
     if (gagne){
       D.drapeaux[dr.drapeau] = true;
@@ -1570,15 +1572,21 @@ async function gererReserve(){
   }
 }
 
+/* une attaque en une ligne : pastille du péché, nom, puissance, et ce qu'elle fait */
+function carteAttaque(id, pp, eff){
+  const A = ATTAQUES[id];
+  return '<span style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;background:' + COULEUR_TYPE[A.type] + '"></span>' + A.nom + (eff || '') +
+    ' <small style="display:inline">' + A.type + (A.puis ? ' · ' + A.puis : ' · soutien') + (pp || '') + '</small><small>' + decrireAttaque(A) + '</small>';
+}
 /* ---------- Apprendre une attaque : s'il en a déjà 4, on choisit laquelle oublier ---------- */
 async function apprendre(r, a){
   completerRobot(r);
   if (r.att.includes(a)) return;
   if (r.att.length < 4){ r.att.push(a); r.pp[a] = ATTAQUES[a].pp; await parle(nomR(r) + ' apprend ' + ATTAQUES[a].nom + ' !'); return; }
   const nouvelle = ATTAQUES[a];
-  await parle([nomR(r) + ' veut apprendre ' + nouvelle.nom + ' (' + nouvelle.type + (nouvelle.puis ? ', puissance ' + nouvelle.puis : ', soutien') + ').', 'Mais il connaît déjà 4 attaques.']);
-  const i = await demander(r.att.map(x=> ({ html: ATTAQUES[x].nom + '<small>' + ATTAQUES[x].type + (ATTAQUES[x].puis ? ' · ' + ATTAQUES[x].puis : ' · soutien') + '</small>' })).concat([{ html:'Ne pas apprendre ' + nouvelle.nom }]),
-    { large:true, haut:true, titre:'Oublier quelle attaque ?', sansRetour:true });
+  await parle([nomR(r) + ' veut apprendre ' + nouvelle.nom + '.', 'Mais il connaît déjà 4 attaques.']);
+  const i = await demander(r.att.map(x=> ({ html: carteAttaque(x) })).concat([{ html:'<b>Garder mes 4 attaques</b><small>Nouvelle : ' + carteAttaque(a) + '</small>' }]),
+    { large:true, haut:true, titre:'Pour ' + nouvelle.nom + ', oublier :', sansRetour:true });
   if (i < 0 || i >= 4){ await parle(nomR(r) + ' n\'apprend pas ' + nouvelle.nom + '.'); return; }
   const vieille = r.att[i]; r.att[i] = a; delete r.pp[vieille]; r.pp[a] = nouvelle.pp;
   await parle(['1, 2, et… hop !', nomR(r) + ' oublie ' + ATTAQUES[vieille].nom + ' et apprend ' + nouvelle.nom + ' !']);
@@ -1596,7 +1604,7 @@ async function kaelArrive(x, y, versDir, pas){
 function kaelPart(k){ zone.pnjVivants.splice(zone.pnjVivants.indexOf(k), 1); majPersonnages(); }
 async function duelKael(etape, robots, avant, apresGagne, apresPerdu, gain){
   await parle(avant);
-  const ok = await combattre(robots.map(([e, n])=> nouveauRobot(e, n)), { nom:'Kael' });
+  const ok = await combattre(robots.map(([e, n])=> nouveauRobot(e, n)), { nom:'Kael', coul:'kael' });
   D.drapeaux['kael' + etape] = true;
   if (ok){ donner('argent', gain); await parle(apresGagne.concat(['Tu reçois ' + gain + ' crédits.'])); }
   else await parle(apresPerdu);
@@ -2402,6 +2410,19 @@ Object.assign(ATTAQUES, {
   sieste:      { nom:'Sieste', type:'Paresse', puis:0, prec:100, soin:0.5 },
   etouffoir:   { nom:'Étouffoir', type:'Paresse', puis:85, prec:100, controle:true },
   eclateroc:   { nom:'Éclate-Roc', type:'Neutre', puis:60, prec:100 },
+  /* une attaque de plus par péché, et des neutres : les robots d'un même péché n'ont plus la même main */
+  saisie:      { nom:'Saisie', type:'Avarice', puis:75, prec:95, vole:'def' },
+  coupBas:     { nom:'Coup bas', type:'Envie', puis:50, prec:100, jaloux:true },
+  hauteur:     { nom:'De haut', type:'Orgueil', puis:60, prec:100, baisse:['att',0.3] },
+  emportement: { nom:'Emportement', type:'Colère', puis:70, prec:100, rage:true },
+  bouchee:     { nom:'Bouchée', type:'Gourmandise', puis:55, prec:100, drain:0.3 },
+  sortilege:   { nom:'Sortilège', type:'Luxure', puis:70, prec:95, statut:['para',0.1] },
+  poidsMort:   { nom:'Poids mort', type:'Paresse', puis:70, prec:95, baisse:['vit',0.3] },
+  lourdeur:    { nom:'Lourdeur', type:'Paresse', puis:95, prec:85, controle:true },
+  balayage:    { nom:'Balayage', type:'Neutre', puis:75, prec:90 },
+  impulsion:   { nom:'Impulsion', type:'Neutre', puis:50, prec:100 },
+  calibrage:   { nom:'Calibrage', type:'Neutre', puis:0, prec:100, soi:['vit',2] },
+  reparation:  { nom:'Réparation', type:'Neutre', puis:0, prec:100, soin:0.5 },
 });
 Object.values(ATTAQUES).forEach(a=>{ if (!a.pp) a.pp = a.puis === 0 ? 20 : a.puis <= 45 ? 30 : a.puis <= 65 ? 15 : 8; });
 const ATTAQUES_PECHE = {
@@ -2441,12 +2462,37 @@ function decrireAttaque(a){
 }
 ATTAQUES.lutte.desc = 'Quand il n\'y a plus de PP : frappe, mais te blesse un peu.';
 
+/* --- la main de chaque robot : bâtie d'après son rôle (ses stats) et un tirage fixe propre à lui ---
+   frappeur (grosse attaque) : plus de coups ; rempart (PV, défense) : soins et protections ;
+   rapide : états et baisses. Chacun reçoit aussi une attaque d'un autre péché contre celui qui le bat. */
+const PLUS_PECHE = { 'Avarice':'saisie', 'Envie':'coupBas', 'Orgueil':'hauteur', 'Colère':'emportement', 'Gourmandise':'bouchee', 'Luxure':'sortilege', 'Paresse':'poidsMort' };
+function mainDe(id, r){
+  let h = 7; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 100003;
+  const pick = (l, k)=> l[(h >> k) % l.length];
+  const peche = r.type, liste = ATTAQUES_PECHE[peche].concat([PLUS_PECHE[peche]], peche === 'Paresse' ? ['lourdeur'] : []);
+  const coups = liste.filter(a=> ATTAQUES[a].puis > 0).sort((a, b)=> ATTAQUES[a].puis - ATTAQUES[b].puis);
+  const soutiens = liste.filter(a=> !ATTAQUES[a].puis);
+  const menace = Object.keys(ROUE).find(v=> ROUE[v] === peche);          // le péché qui le bat
+  const parade = Object.keys(ROUE).find(v=> ROUE[v] === menace);          // celui qui bat sa menace
+  const couverture = ATTAQUES_PECHE[parade].concat([PLUS_PECHE[parade]]).filter(a=> ATTAQUES[a].puis > 0).sort((a, b)=> ATTAQUES[a].puis - ATTAQUES[b].puis);
+  const b = r.base, role = b.att >= Math.max(b.def, b.pv) && b.att >= b.vit ? 'frappeur' : b.vit > b.att && b.vit >= b.def ? 'rapide' : 'rempart';
+  const etats = soutiens.filter(a=> ATTAQUES[a].statut || ATTAQUES[a].baisse || ATTAQUES[a].vole);
+  const pourSoi = soutiens.filter(a=> ATTAQUES[a].soi || ATTAQUES[a].soin);
+  const sout1 = role === 'rapide' ? (etats[0] || soutiens[0]) : role === 'rempart' ? (pourSoi[0] || soutiens[0]) : pick(soutiens, 1);
+  const sout2 = role === 'frappeur' ? pick(['balayage', 'impulsion', 'eclateroc'], 2) : role === 'rapide' ? pick(['calibrage', soutiens.find(a=> a !== sout1) || 'grincement'], 3) : pick(['reparation', soutiens.find(a=> a !== sout1) || 'rugissement'], 3);
+  const m = coups.length, milieu = coups.slice(m > 4 ? 2 : 1, m - 1);
+  const c1 = milieu[(h >> 4) % milieu.length], c2 = milieu.filter(a=> a !== c1)[(h >> 5) % Math.max(1, milieu.length - 1)] || coups[m - 2];
+  const main = [[1, pick(['griffe', 'charge', 'impulsion'], 0)], [1, coups[0]], [4, pick(['grincement', 'rugissement'], 6)], [7, sout1],
+    [10, c1], [14, sout2], [18, couverture[(h >> 7) % 2]], [22, c2], [26, role === 'rempart' ? pick(pourSoi.length ? pourSoi : ['reparation'], 8) : pick(['plaquage', 'balayage'], 8)],
+    [role === 'frappeur' ? 30 : role === 'rapide' ? 33 : 36, coups[m - 1]], [38, couverture[couverture.length - 1]]];
+  return main.filter(([, a], i)=> a && ATTAQUES[a] && main.findIndex(([, x])=> x === a) === i);
+}
 /* --- tes robots deviennent les espèces du jeu --- */
 Object.keys(ESPECES).forEach(k=> delete ESPECES[k]);
 Object.entries(ROBOTS_MASCOTTO).forEach(([id, r], n)=>{
   const p = ATTAQUES_PECHE[r.type], c = COULEUR_TYPE[r.type];
   ESPECES[id] = { nom:r.nom, type:r.type, base:r.base, xp:r.xp, taux:r.taux, evo:r.evo, phrase:r.phrase, vues:r.vues,
-    appris:[[1, n % 2 ? 'griffe' : 'charge'], [1, p[0]], [4, n % 2 ? 'grincement' : 'rugissement'], [7, p[1]], [11, p[2]], [16, p[3]], [22, p[4]], [26, 'plaquage'], [30, p[5]]],
+    appris: mainDe(id, r),
     dessin:{ corps:'rond', coul:[c, '#404050', '#f0f0f0'], oeil:'#ffffff' } };
 });
 /* Nuit de folie renaît en Phénix quand il t'adore (attachement), plus par le niveau */
@@ -2597,11 +2643,11 @@ async function carteDresseur(){
 /* --- Port-Galet : les Extracteurs occupent le ponton --- */
 const extracteursPartis = ()=> D.drapeaux.extA && D.drapeaux.extB;
 ZONES.port.pnj.push(
-  { id:'extA', x:11, y:14, coul:'extracteur', dir:'droite', vue:2, visible: ()=> !extracteursPartis(), dresseur:{ nom:'Extracteur', drapeau:'extA',
+  { id:'extA', x:11, y:13, coul:'extracteur', dir:'droite', vue:2, visible: ()=> !extracteursPartis(), dresseur:{ nom:'Extracteur', drapeau:'extA',
       avant:['Circulez. Opération du Consortium Halcyon.', 'Tu veux voir ce qu\'on fait aux robots qui posent des questions ?'],
       perdu:['Tch… Ton robot a encore tout son cristal. Pour l\'instant.'], gain:{ argent:1200 },
       apres:['On ne fait que récolter. Les cristaux font tourner la colonie. Sans eux, tout s\'éteint.'], robots:[['sangsue', 22], ['rafleur', 23]] } },
-  { id:'extB', x:13, y:14, coul:'extractrice', dir:'gauche', vue:2, visible: ()=> !extracteursPartis(), dresseur:{ nom:'Extractrice', drapeau:'extB',
+  { id:'extB', x:13, y:13, coul:'extractrice', dir:'gauche', vue:2, visible: ()=> !extracteursPartis(), dresseur:{ nom:'Extractrice', drapeau:'extB',
       avant:['Le vieux nous devait un quota de cristaux.', 'On s\'est servis sur son robot. Tu veux être le suivant ?'],
       perdu:['Rapport à la Directrice Vandaar… Elle ne va pas aimer ton nom.'], gain:{ argent:1200 },
       apres:['Le Consortium garde la colonie en vie. Toi, tu ne fais que du bruit.'], robots:[['assecheur', 23], ['detrousseur', 24]] } },
@@ -2726,6 +2772,27 @@ ZONES.route4 = {
         apres:['Les Hauts-Fourneaux, c\'est la ville de la Colère. Ça va chauffer.'], robots:[['bruleur', 28], ['provocateur', 28], ['artilleur', 30]] } },
   ],
 };
+/* ---------- De la vie dans les centres de soin : des gens qui attendent, et qui parlent de la colonie ---------- */
+Object.assign(HD_BATIMENT, { centre3:'centre', tour:'labo', boutique3:'boutique', arene3:'arene', maisonAurum:'maison' });
+ZONES.centre.pnj.push(
+  { id:'cs1-tech', x:1, y:5, coul:'aviatrice', dir:'droite', parler: ['Ici, on répare les coques et on recharge les cristaux. Gratuitement.', 'Tant que ça dure. Il paraît que le Consortium voudrait faire payer les soins.'] },
+  { id:'cs1-vieux', x:7, y:4, coul:'gaston', dir:'gauche', parler: ['Mon premier robot avait un cristal de Paresse.', 'Il dormait plus que moi. Le meilleur compagnon que j\'aie jamais eu.'] },
+  { id:'cs1-ado', x:6, y:6, coul:'leo', dir:'haut', bouge:[1, 1], parler: () => D.drapeaux.volta
+      ? ['Tu as battu Volta ? Sans rire ?', 'Moi, mon Copieur a copié son Envoûtement… et il s\'est endormi tout seul.']
+      : ['Volta, le champion d\'ici, joue la Luxure : charme, confusion, paralysie.', 'Un robot de la Paresse s\'en moque. Il est trop fatigué pour être séduit.'] },
+);
+ZONES.centre2.pnj.push(
+  { id:'cs2-marin', x:1, y:5, coul:'rando', dir:'droite', parler: ['Les marins disent que la mer, la nuit, brille des cristaux tombés des vieux vaisseaux de colons.', 'Ceux qui plongent pour les chercher ne remontent pas toujours.'] },
+  { id:'cs2-mere', x:7, y:5, coul:'nina', dir:'gauche', parler: () => extracteursPartis()
+      ? ['Mon frère a démissionné du Consortium la semaine dernière.', 'Il dit qu\'à la Tour Halcyon, à Aurum, on ne récolte plus seulement les cristaux des robots abandonnés.']
+      : ['Tu as vu ces gens en noir sur le ponton ? Des Extracteurs.', 'Ils « récoltent » les cristaux. Ce qu\'ils laissent derrière eux, ce sont des coques vides.'] },
+);
+ZONES.centre3.pnj.push(
+  { id:'cs3-coque', x:1, y:5, coul:'courtier', dir:'droite', parler: ['Mon robot est là-bas, dans la machine. Une coque vide.', 'J\'avais une dette. Le Consortium a pris son cristal pour la payer. On me dit qu\'il ne souffre pas.', 'Alors pourquoi il me suit encore des yeux ?'] },
+  { id:'cs3-soin', x:7, y:4, coul:'aviatrice', dir:'gauche', parler: () => D.drapeaux.orsolya
+      ? ['Orsolya a refusé de vendre le cristal de son arène. Toute la ville en parle.', 'À Aurum, refuser de l\'argent, c\'est presque une révolution.']
+      : ['À Aurum, le soin est gratuit. C\'est bien la seule chose gratuite ici.', 'L\'arène d\'Orsolya joue l\'Avarice : des robots qui encaissent et qui volent tes forces. L\'Envie les fait tomber.'] },
+);
 
 /* =====================================================================================
    LES FONDS DE COMBAT : un décor par lieu, en plusieurs couches (planète-colonie futuriste)
@@ -2734,6 +2801,8 @@ ZONES.route4 = {
    ===================================================================================== */
 function lieuCombat(){
   if (/^arene/.test(zone.id)) return 'arene';
+  if (zone.id === 'tour') return 'tour';
+  if (zone.exterieur && (zone.batiments || []).length >= 3) return estNuit() ? 'villeNuit' : 'ville';
   if (zone.obscur) return 'grotte';
   if (zone.sombre) return 'bois';
   if (!zone.exterieur) return 'interieur';
@@ -2744,6 +2813,7 @@ const PLATEAUX = {
   dehors:   [0, 0, 0, 0, '#6a7494', '#c4cde0'], nuit:  [0, 0, 0, 0, '#3e4664', '#7c86a8'],
   bois:     [0, 0, 0, 0, '#3c5a52', '#6e9a88'], grotte:[0, 0, 0, 0, '#3a3052', '#6a5e8a'],
   interieur:[0, 0, 0, 0, '#7c86a2', '#dde3ee'], arene: [0, 0, 0, 0, '#2c2650', '#4a4280'],
+  ville:    [0, 0, 0, 0, '#5a6488', '#c8d2e6'], villeNuit:[0, 0, 0, 0, '#2e3656', '#6c7898'], tour:[0, 0, 0, 0, '#3a1a24', '#7a3040'],
 };
 const CRISTAUX = ['#f0c030', '#48d060', '#a060f0', '#f04838', '#f09030', '#f060b0', '#5890f0'];
 const fondsCaches = {};
@@ -2826,6 +2896,36 @@ function peindreFond(lieu, W, H){
     g.fillStyle = '#5ae6ff'; g.fillRect(W * 0.08, hz - 22, 18, 10); g.fillRect(W * 0.8, hz - 26, 14, 14);
     g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(0, 2, W, 2);
     sol('#b4bdd2', '#8a94ae', 'rgba(255,255,255,0.35)');
+  } else if (lieu === 'ville' || lieu === 'villeNuit'){
+    const nuit = lieu === 'villeNuit';
+    g.fillStyle = degrade(0, hz, nuit ? ['#04051c', '#16124a', '#3a2a78'] : ['#2a3a8c', '#6a5ac4', '#e0a0d0', '#ffd8c8']); g.fillRect(0, 0, W, hz + 1);
+    halo(W * 0.25, H * 0.12, W * 0.4, 'rgba(120,200,255,A)', nuit ? 0.2 : 0.14);
+    g.fillStyle = nuit ? '#e8dcff' : 'rgba(255,240,250,0.9)'; g.beginPath(); g.arc(W * 0.18, H * 0.1, 10, 0, 7); g.fill();
+    // trois rangées de tours, de la plus lointaine à la plus proche, fenêtres allumées
+    [[0.55, nuit ? '#1c1848' : '#9a88d0', 26, 60], [0.8, nuit ? '#141038' : '#6e5cae', 18, 44], [1, nuit ? '#0e0c2a' : '#4a3c86', 12, 30]].forEach(([prof, coul, larg, haut], n)=>{
+      const rr = hasard(90 + n); let x = -rr() * 10;
+      while (x < W){ const l = larg * (0.6 + rr() * 0.8), h = haut * (0.4 + rr()) * prof + 6, y = hz - h + n * 2;
+        g.fillStyle = coul; g.fillRect(x, y, l, h + 2);
+        if (rr() < 0.4){ g.fillRect(x + l / 2 - 0.5, y - 8, 1, 8); g.fillStyle = '#ff5070'; g.fillRect(x + l / 2 - 1, y - 9, 2, 2); }
+        for (let fy = y + 3; fy < hz - 2; fy += 4) for (let fx = x + 2; fx < x + l - 2; fx += 3)
+          if (rr() < (nuit ? 0.45 : 0.18)){ g.fillStyle = nuit ? (rr() < 0.8 ? '#ffe08a' : '#7ae8ff') : 'rgba(200,240,255,0.7)'; g.fillRect(fx, fy, 1.2, 1.6); }
+        x += l + 2 + rr() * 6; }
+    });
+    sol(nuit ? '#2a3050' : '#8890b0', nuit ? '#141830' : '#5a6286', nuit ? 'rgba(120,220,255,0.22)' : 'rgba(255,255,255,0.22)');
+    // une route lumineuse qui file vers l'horizon
+    g.fillStyle = nuit ? 'rgba(120,230,255,0.25)' : 'rgba(255,255,255,0.25)';
+    g.beginPath(); g.moveTo(W * 0.47, hz); g.lineTo(W * 0.53, hz); g.lineTo(W * 0.75, H); g.lineTo(W * 0.25, H); g.closePath(); g.fill();
+  } else if (lieu === 'tour'){
+    g.fillStyle = degrade(0, hz, ['#14060c', '#2a0c18', '#401424']); g.fillRect(0, 0, W, hz + 1);
+    // les cuves d'extraction : des robots qui flottent dans le liquide
+    for (let i = 0; i < 5; i++){ const x = W * (0.1 + i * 0.2), y = hz - 6, l = 20, h = hz * 0.62;
+      halo(x, y - h / 2, 30, 'rgba(255,60,90,A)', 0.25);
+      g.fillStyle = 'rgba(255,90,120,0.18)'; g.fillRect(x - l / 2, y - h, l, h);
+      g.strokeStyle = '#8a2a3c'; g.lineWidth = 1.5; g.strokeRect(x - l / 2, y - h, l, h);
+      g.fillStyle = '#5a1828'; g.fillRect(x - l / 2 - 2, y - h - 5, l + 4, 5); g.fillRect(x - l / 2 - 2, y, l + 4, 5);
+      g.fillStyle = 'rgba(30,10,16,0.75)'; g.beginPath(); g.arc(x, y - h * 0.55, 5, 0, 7); g.fill(); g.fillRect(x - 4, y - h * 0.5, 8, 10); }
+    g.fillStyle = 'rgba(255,60,90,0.6)'; g.fillRect(0, hz - 2, W, 1);
+    sol('#3a1624', '#160810', 'rgba(255,80,110,0.2)');
   } else {   // arène
     g.fillStyle = degrade(0, hz, ['#08061c', '#1c1446', '#2e2268']); g.fillRect(0, 0, W, hz + 1);
     // les gradins, pleins de petites lumières
@@ -2837,6 +2937,15 @@ function peindreFond(lieu, W, H){
     for (let i = 0; i < 7; i++){ const a = i / 7 * Math.PI * 2 - Math.PI / 2; cristal(ex + Math.cos(a) * 15, ey + Math.sin(a) * 15 + 5, 9, CRISTAUX[i]); }
     sol('#262050', '#120e2a', 'rgba(255,90,200,0.22)');
   }
+  // la finition commune : une brume à l'horizon, des éclats au premier plan, et un léger vignettage
+  const brume = g.createLinearGradient(0, hz - 14, 0, hz + 18); brume.addColorStop(0, 'rgba(255,255,255,0)'); brume.addColorStop(0.5, lieu === 'grotte' || lieu === 'tour' ? 'rgba(120,60,140,0.18)' : 'rgba(255,255,255,0.16)'); brume.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = brume; g.fillRect(0, hz - 14, W, 32);
+  const rp = hasard(lieu.length * 31 + 5);
+  if (lieu !== 'interieur' && lieu !== 'arene') for (let i = 0; i < 5; i++){   // gros cristaux flous tout près de l'écran
+    const x = (i % 2 ? W - rp() * W * 0.3 : rp() * W * 0.3), y = H * (0.86 + rp() * 0.12);
+    g.save(); g.globalAlpha = 0.55; g.filter = 'blur(1.5px)'; cristal(x, y, 14 + rp() * 16, CRISTAUX[(i * 3 + lieu.length) % 7]); g.restore(); }
+  const v = g.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(6,4,20,0.45)'); g.fillStyle = v; g.fillRect(0, 0, W, H);
   return c;
 }
 function fondCombat(t, W, H, lieu){
@@ -2890,9 +2999,10 @@ function majInfos(){
   infoE.style.display = combat.montrerE ? 'block' : 'none';
   infoJ.style.display = combat.montrerJ ? 'block' : 'none';
   const badge = (r)=> r.statut ? ' <span style="background:' + ({para:'#e0b000',poison:'#9040c0',sommeil:'#708090',brulure:'#e05020'})[r.statut] + ';color:#fff;border-radius:4px;padding:0 4px;font-size:.75em">' + COURTS_STATUTS[r.statut] + '</span>' : '';
-  infoE.innerHTML = '<div class="nom"><span>' + (e.brillant ? '<span style="color:#e8a000">★</span>' : '') + nomR(e) + badge(e) + '</span><span>Nv' + e.niv + '</span></div>' + barre(e);
+  const peche = (r)=>{ const t = ESPECES[r.esp].type; return ' <span style="background:' + COULEUR_TYPE[t] + ';color:#fff;border-radius:4px;padding:0 4px;font-size:.68em;vertical-align:middle">' + t.toUpperCase() + '</span>'; };
+  infoE.innerHTML = '<div class="nom"><span>' + (e.brillant ? '<span style="color:#e8a000">★</span>' : '') + nomR(e) + peche(e) + badge(e) + '</span><span>Nv' + e.niv + '</span></div>' + barre(e);
   const xp0 = j.niv ** 3, xp1 = (j.niv + 1) ** 3, kx = Math.max(0, Math.min(1, (j.xp - xp0) / (xp1 - xp0)));
-  infoJ.innerHTML = '<div class="nom"><span>' + (j.brillant ? '<span style="color:#e8a000">★</span>' : '') + nomR(j) + badge(j) + '</span><span>Nv' + j.niv + '</span></div>' + barre(j) +
+  infoJ.innerHTML = '<div class="nom"><span>' + (j.brillant ? '<span style="color:#e8a000">★</span>' : '') + nomR(j) + peche(j) + badge(j) + '</span><span>Nv' + j.niv + '</span></div>' + barre(j) +
     '<div class="pvtxt">' + Math.ceil(j.pvAff) + ' / ' + stats(j).pvMax + '</div><div class="xp"><i style="width:' + (kx * 100).toFixed(1) + '%"></i></div>';
 }
 /* les barres de PV descendent doucement ; on attend qu'elles soient arrivées */
@@ -2936,11 +3046,16 @@ async function combattre(ennemis, dresseur, opts){
     await flashEntree(dresseur);
     mode = 'combat'; transition = null;
     combat = { ennemis, idx:0, ennemi:ennemis[0], joueur:premierVivant(), dresseur, fx:null, montrerE:false, montrerJ:false,
-               ennemiVu:true, joueurVu:true, entree:performance.now(), participants:new Set(), mods:new Map() };
+               ennemiVu:true, joueurVu:true, entree:performance.now(), participants:new Set(), mods:new Map(), dr: dresseur ? 'la' : null };
     ennemis.forEach(completerRobot); noterVu(ennemis[0].esp); combat.confus = new Map();
     combat.participants.add(combat.joueur);
     nomZoneEl.style.display = 'none';
     await attendre(450);
+    if (dresseur){   // comme dans Pokémon : le dresseur se montre, puis s'écarte et lance son robot
+      await parle(dresseur.nom + ' veut se battre !');
+      await anim('drPart', 420); combat.dr = null;
+      await anim('entreeE', 380);
+    }
     combat.montrerE = true; combat.infosSales = true;
     if (combat.ennemi.brillant){ sfx('brillant'); await anim('brille', 700); }
     await parle(opts && opts.intro ? opts.intro : dresseur ? dresseur.nom + ' envoie ' + nomR(combat.ennemi) + ' !' : 'Un ' + nomR(combat.ennemi) + ' sauvage surgit !');
@@ -2965,8 +3080,10 @@ async function choisirAction(){
     if (c === 0){
       const j = completerRobot(combat.joueur);
       if (j.att.every(id=> j.pp[id] <= 0)){ await parle(nomR(j) + ' n\'a plus d\'énergie pour ses attaques ! Il se lance de toutes ses forces.'); return { type:'attaque', id:'lutte' }; }
-      const a = await demander(j.att.map(id=> ({ off: j.pp[id] <= 0,
-        html: '<span style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;background:' + COULEUR_TYPE[ATTAQUES[id].type] + '"></span>' + ATTAQUES[id].nom + ' <small style="display:inline">' + ATTAQUES[id].type + ' · PP ' + j.pp[id] + '/' + ATTAQUES[id].pp + '</small><small>' + decrireAttaque(ATTAQUES[id]) + '</small>' })), { large:true });
+      const tE = ESPECES[combat.ennemi.esp].type;
+      const a = await demander(j.att.map(id=>{ const A = ATTAQUES[id], k = A.puis ? efficacite(A.type, tE) : 1;
+        const eff = k > 1 ? ' <b style="color:#18a048;font-size:.8em">▲ FORT</b>' : k < 1 ? ' <b style="color:#d03040;font-size:.8em">▼ FAIBLE</b>' : '';
+        return { off: j.pp[id] <= 0, html: carteAttaque(id, ' · PP ' + j.pp[id] + '/' + A.pp, eff) }; }), { large:true });
       if (a >= 0) return { type:'attaque', id:j.att[a] };
     } else if (c === 1){
       const quoi = await menuSac(true);
@@ -3160,7 +3277,7 @@ async function verifierKO(){
       await parle(combat.dresseur.nom + ' envoie ' + nomR(combat.ennemi) + ' !');
       return null;
     }
-    if (combat.dresseur) await parle('Tu as battu ' + combat.dresseur.nom + ' !');
+    if (combat.dresseur){ combat.dr = 'retour'; await anim('drRevient', 450); await parle('Tu as battu ' + combat.dresseur.nom + ' !'); }
     return 'gagne';
   }
   if (j.pv <= 0){
@@ -3267,7 +3384,19 @@ function dessinerCombat(t){
     if (fx.type === 'koE') dyE = Math.round(k * 50);
     if (fx.type === 'entreeE') dxE += Math.round((1 - k) * W * 0.5);
   }
-  if (visE && !(fx && fx.type === 'koE' && k >= 1)){
+  if (combat.dr){   // le dresseur adverse, debout sur le plateau, et ses capsules
+    let dxD = glisse;
+    if (fx && fx.type === 'drPart') dxD += Math.round(k * k * W * 0.6);
+    if (fx && fx.type === 'drRevient') dxD += Math.round((1 - k) * W * 0.5);
+    dessinerDresseur(combat.dresseur.coul, ex + dxD, ey + 4);
+    if (combat.dr === 'la' && !(fx && fx.type === 'drPart')){
+      const n = combat.ennemis.length, caps = DECORS.capsule;
+      for (let i = 0; i < 6; i++){ const x = ex - 42 + i * 15 + dxD, y = ey + 14;
+        ctx.globalAlpha = i < n ? 1 : 0.25; ctx.drawImage(caps, x, y, 12, 12); }
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (visE && !combat.dr && !(fx && fx.type === 'koE' && k >= 1)){
     const img = imageRobot(combat.ennemi.esp, false, combat.ennemi.brillant), l = 32 * sE;
     ctx.save(); if (fx && fx.type === 'koE'){ ctx.beginPath(); ctx.rect(0, 0, W, ey + 4); ctx.clip(); }
     ctx.imageSmoothingEnabled = !!img.hd; ctx.drawImage(img, ex - l / 2 + dxE, ey - l + 6 + dyE, l, l); ctx.imageSmoothingEnabled = false; ctx.restore();
@@ -3319,6 +3448,14 @@ function dessinerCombat(t){
   ctx.restore();
   if (fx && fx.fort && /^touche/.test(fx.type) && k < 0.12){ ctx.fillStyle = 'rgba(255,255,255,' + (0.5 * (1 - k / 0.12)) + ')'; ctx.fillRect(0, 0, W, H); }
   if (fx && k >= 1){ const f = fx.fin; combat.fx = null; f(); }
+}
+/* un dresseur en grand, pieds en (x, y) : son image si elle existe, sinon son petit dessin agrandi */
+function dessinerDresseur(coul, x, y){
+  const hd = PERSO_HD[coul + ':bas'];
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, y - 2, 22, 5, 0, 0, Math.PI * 2); ctx.fill();
+  if (hd){ const h = 92, l = Math.round(h * hd.width / hd.height); ctx.imageSmoothingEnabled = true; ctx.drawImage(hd, Math.round(x - l / 2), Math.round(y - h), l, h); ctx.imageSmoothingEnabled = false; return; }
+  const sp = (spritesPnj[coul] || (spritesPnj[coul] = dessinerPerso(COUL[coul] || COUL.joueur))).bas[0];
+  ctx.drawImage(sp, Math.round(x - 32), Math.round(y - 80), 64, 80);
 }
 /* les particules d'une attaque, dessinées sur la cible */
 function particules(type, cx, cy, k, fort, sc, t){
