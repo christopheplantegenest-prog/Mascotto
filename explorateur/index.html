@@ -1759,7 +1759,7 @@ function dresseurQuiVoit(){
     for (let n = 1; n <= def.vue; n++){
       const x = p.cx + dx * n, y = p.cy + dy * n;
       if (x === joueur.cx && y === joueur.cy){ scene(()=> defiParRegard(p, n)); return true; }
-      if (estBloque(x, y) && !(x === joueur.cx && y === joueur.cy)) break;
+      if ((estBloque(x, y) || padEn(x, y)) && !(x === joueur.cx && y === joueur.cy)) break;
     }
   }
   return false;
@@ -1768,9 +1768,14 @@ async function defiParRegard(p, distance){
   sfx('exclamation');
   exclamation = { p, jusqua: performance.now() + 700 };
   await attendre(750);
-  for (let i = 1; i < distance; i++){ avancer(p, p.dir, false); while (p.t < 1) await prochaineImage(); }
+  let pas = 0;
+  for (let i = 1; i < distance; i++){ if (!avancer(p, p.dir, false)) break; pas++; while (p.t < 1) await prochaineImage(); }
   joueur.dir = OPPOSE[p.dir];
   await parlerA(p);
+  // il retourne à sa place : il ne doit jamais rester planté sur un passage (téléporteur, couloir)
+  const d = p.dir, retour = OPPOSE[d];
+  for (let i = 0; i < pas; i++){ if (!avancer(p, retour, false)) break; while (p.t < 1) await prochaineImage(); }
+  p.dir = d;
 }
 const poussieres = [];
 
@@ -2172,7 +2177,11 @@ async function menuEquipe(enCombat){
 }
 function ligneRobot(r){
   if (estOeuf(r)) return '<div class="ligneRobot"><img src="' + imageOeuf() + '"><div class="col"><div>Œuf</div><small>' + (r.pas > 300 ? 'Encore loin d\'éclore' : r.pas > 100 ? 'Ça bouge un peu…' : 'Va bientôt éclore !') + '</small></div></div>';
-  return '<div class="ligneRobot"><img src="' + urlRobot(r.esp, r.brillant) + '"><div class="col"><div>' + nomR(r) + ' <small style="display:inline">Nv' + r.niv + (r.objet ? ' · ' + OBJETS[r.objet].nom : '') + '</small></div>' +
+  // le péché du robot, et en combat : est-il fort ou faible contre le robot d'en face ?
+  const t = ESPECES[r.esp].type, tE = typeof combat !== 'undefined' && combat && combat.ennemi ? ESPECES[combat.ennemi.esp].type : null;
+  const face = !tE ? '' : efficacite(t, tE) > 1 ? ' <b style="color:#18a048;font-size:.75em">▲ FORT</b>' : efficacite(tE, t) > 1 ? ' <b style="color:#d03040;font-size:.75em">▼ FAIBLE</b>' : '';
+  const peche = ' <span style="background:' + COULEUR_TYPE[t] + ';color:#fff;border-radius:4px;padding:0 4px;font-size:.62em;vertical-align:middle">' + t.toUpperCase() + '</span>';
+  return '<div class="ligneRobot"><img src="' + urlRobot(r.esp, r.brillant) + '"><div class="col"><div>' + nomR(r) + peche + face + ' <small style="display:inline">Nv' + r.niv + (r.objet ? ' · ' + OBJETS[r.objet].nom : '') + '</small></div>' +
     barreHtml(r) + '<small>' + (r.pv > 0 ? r.pv + ' / ' + stats(r).pvMax + ' PV' + (r.statut ? ' · ' + NOMS_STATUTS[r.statut] : '') : 'Hors service') + '</small></div></div>';
 }
 
@@ -3224,7 +3233,7 @@ function dessinerTrace(temps, camX, camY){
    ===================================================================================== */
 function lieuCombat(){
   if (/^arene/.test(zone.id)) return 'arene';
-  if (zone.id === 'tour') return 'tour';
+  if (/^tour/.test(zone.id)) return 'tour';
   if (zone.exterieur && (zone.batiments || []).length >= 3) return estNuit() ? 'villeNuit' : 'ville';
   if (zone.obscur) return 'grotte';
   if (zone.sombre) return 'bois';
