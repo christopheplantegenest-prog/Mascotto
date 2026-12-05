@@ -4721,6 +4721,83 @@ dessinerSolPlus = function(temps, camX, camY){
   solPlusAvantSol(temps, camX, camY);
 };
 /* =====================================================================================
+   LES COMBATS (graphismes, lot 3)
+   - les robots respirent au repos, et deviennent blancs un instant quand ils sont touchés ;
+   - un anneau de la couleur du péché au point d'impact ; des effets propres à la Gourmandise
+     (des mâchoires qui se referment) et à l'Envie (des yeux verts et des lianes) ;
+   - les dégâts s'affichent en chiffres qui sautent (rouge si c'est fort, gris si c'est faible,
+     vert pour un soin) ;
+   - des barres de vie plus belles : brillantes, graduées, avec une trace rouge des dégâts.
+   ===================================================================================== */
+const blancCache = new Map();
+function silhouetteBlanche(img){
+  let c = blancCache.get(img); if (c) return c;
+  c = canevas(img.width, img.height); const g = c.getContext('2d'); g.drawImage(img, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+  blancCache.set(img, c); return c;
+}
+/* un robot posé par les pieds en (x, y) : il respire doucement, et flashe blanc quand il est touché */
+function dessinerRobotCombat(img, x, y, l, blanc, t, phase, respire){
+  const s = respire ? Math.sin(t / 420 + phase) : 0, h = l * (1 + 0.03 * s), w = l * (1 - 0.015 * s);
+  ctx.imageSmoothingEnabled = !!img.hd;
+  ctx.drawImage(img, Math.round(x - w / 2), Math.round(y - h), w, h);
+  if (blanc){ ctx.globalAlpha = 0.85; ctx.drawImage(silhouetteBlanche(img), Math.round(x - w / 2), Math.round(y - h), w, h); ctx.globalAlpha = 1; }
+  ctx.imageSmoothingEnabled = false;
+}
+function anneauImpact(type, cx, cy, k, sc, fort){
+  if (k > 0.45) return;
+  const q = k / 0.45, c = COULEUR_TYPE[type] || '#ffffff';
+  ctx.save(); ctx.globalAlpha = 1 - q; ctx.strokeStyle = c; ctx.lineWidth = (fort ? 4 : 2.5) * (1 - q) + 0.5;
+  ctx.beginPath(); ctx.ellipse(cx, cy, (8 + q * (fort ? 46 : 34)) * sc, (6 + q * (fort ? 30 : 22)) * sc, 0, 0, 7); ctx.stroke();
+  ctx.globalAlpha = (1 - q) * 0.6; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(cx, cy, (10 - q * 8) * sc, 0, 7); ctx.fill(); ctx.restore();
+}
+function particulesPeche(type, cx, cy, k, n, sc, t){
+  if (type === 'Gourmandise'){   // deux rangées de crocs qui se referment, et des miettes
+    const o = Math.max(0, 1 - Math.min(1, k * 2.4)) * 18 * sc, larg = 26 * sc;
+    ctx.fillStyle = '#f4f0e8'; ctx.strokeStyle = '#a02040'; ctx.lineWidth = 1.5;
+    for (const sens of [-1, 1]){ ctx.beginPath(); const y0 = cy + sens * (o + 4 * sc);
+      ctx.moveTo(cx - larg, y0); for (let i = 0; i <= 6; i++){ const x = cx - larg + i * larg / 3; ctx.lineTo(x + larg / 6, y0 - sens * 7 * sc); ctx.lineTo(x + larg / 3, y0); } ctx.lineTo(cx + larg, y0 + sens * 6 * sc); ctx.lineTo(cx - larg, y0 + sens * 6 * sc); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    if (k > 0.4) for (let i = 0; i < 10 * n; i++){ const r = hasard(i * 29 + 3), a = r() * 6.28, d = (k - 0.4) * 60 * sc * (0.5 + r());
+      ctx.fillStyle = i % 2 ? '#e0a040' : '#c06a30'; ctx.fillRect(cx + Math.cos(a) * d, cy + Math.sin(a) * d + (k - 0.4) * 20, 2 * sc, 2 * sc); }
+  } else {   // l'Envie : des lianes vertes qui enserrent, et des yeux jaloux qui s'ouvrent
+    ctx.strokeStyle = 'rgba(90,200,90,0.9)'; ctx.lineWidth = 2.5 * sc;
+    for (let b = 0; b < 4; b++){ const a0 = b / 4 * 6.28 + 0.4; ctx.beginPath();
+      for (let s = 0; s <= 12; s++){ const p = s / 12, a = a0 + p * 3.2 * Math.min(1, k * 1.8), rr = (34 - p * 26) * sc; ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.75); } ctx.stroke(); }
+    for (let i = 0; i < 3 * n; i++){ const r = hasard(i * 41 + 7), x = cx + (r() - 0.5) * 50 * sc, y = cy + (r() - 0.5) * 34 * sc, o = Math.sin(Math.min(1, k * 1.5) * Math.PI) * 4 * sc;
+      ctx.fillStyle = '#f0f8e0'; ctx.beginPath(); ctx.ellipse(x, y, 6 * sc, o, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#40c040'; ctx.beginPath(); ctx.arc(x, y, Math.min(o, 2.5 * sc), 0, 7); ctx.fill(); ctx.fillStyle = '#102010'; ctx.fillRect(x - 0.5, y - Math.min(o, 2 * sc), 1, Math.min(o, 2 * sc) * 2); }
+  }
+}
+/* les chiffres de dégâts (et de soin) qui sautent au-dessus du robot */
+function chiffre(v, surE, genre){ if (!combat || !v) return; (combat.nombres = combat.nombres || []).push({ v, surE, genre, debut: performance.now() }); }
+function dessinerNombres(t, ex, ey, jx, jy){
+  if (!combat || !combat.nombres) return;
+  combat.nombres = combat.nombres.filter(n=> t - n.debut < 1100);
+  ctx.save(); ctx.textAlign = 'center';
+  for (const n of combat.nombres){
+    const k = (t - n.debut) / 1100, x = (n.surE ? ex : jx) + (n.surE ? 18 : 22), base = n.surE ? ey - 58 : jy - 86;
+    const saut = k < 0.25 ? Math.sin(k / 0.25 * Math.PI) * 10 : 0, y = base - k * 14 - saut;
+    const taille = n.genre === 'fort' ? 15 : n.genre === 'faible' ? 10 : 12;
+    ctx.font = 'bold ' + taille + 'px system-ui, sans-serif'; ctx.globalAlpha = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
+    const txt = (n.genre === 'soin' ? '+' : '-') + n.v;
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(20,16,40,0.85)'; ctx.strokeText(txt, x, y);
+    ctx.fillStyle = n.genre === 'soin' ? '#70f090' : n.genre === 'fort' ? '#ffd040' : n.genre === 'faible' ? '#c8ccd8' : '#ffffff'; ctx.fillText(txt, x, y);
+  }
+  ctx.restore();
+}
+/* les barres de vie : brillantes, graduées tous les dixièmes, avec la trace rouge des dégâts */
+(function(){ const st = document.createElement('style'); st.textContent = `
+  .barre { position:relative; height:10px; background:#1c2028; border:2px solid #14171d; border-radius:7px; overflow:hidden; margin-top:4px; padding-left:0; }
+  .barre .pvl { position:absolute; left:3px; top:50%; transform:translateY(-50%); font-size:7px; font-weight:800; color:#ffd060; z-index:3; letter-spacing:.5px; text-shadow:0 1px 0 #000; }
+  .barre b { position:absolute; left:0; top:0; bottom:0; background:#ff5a6a; border-radius:5px; z-index:1; }
+  .barre i { position:absolute; left:0; top:0; bottom:0; border-radius:5px; z-index:2; background:linear-gradient(#9cf8b8 0%, #40d070 45%, #20a050 100%); box-shadow:inset 0 -2px 0 rgba(0,0,0,.18); }
+  .barre i.moyen { background:linear-gradient(#ffe890 0%, #f0c020 45%, #c89010 100%); }
+  .barre i.bas { background:linear-gradient(#ffa0a0 0%, #e84040 45%, #b02028 100%); animation:pvClignote .6s ease-in-out infinite alternate; }
+  .barre::after { content:''; position:absolute; inset:0; z-index:4; pointer-events:none;
+    background:repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(0,0,0,.28) calc(10% - 1px) 10%), linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,0) 50%); }
+  @keyframes pvClignote { from { filter:brightness(1); } to { filter:brightness(1.35); } }
+  .xp { height:5px; background:#1c2028; border:1px solid #14171d; } .xp i { background:linear-gradient(#a0e0ff, #40a0f0); }
+`; document.head.appendChild(st); })();
+/* =====================================================================================
    LE DÉPLACEMENT AU TRACÉ (option du MENU) : on dessine le chemin du doigt, le héros le suit.
    Un simple toucher garde le comportement habituel (aller, parler, entrer).
    Le trait passe par des cases ; entre deux cases du trait, le héros prend le plus court
@@ -5008,8 +5085,8 @@ const infoE = document.getElementById('infoE'), infoJ = document.getElementById(
 function majInfos(){
   if (!combat) return;
   const e = combat.ennemi, j = combat.joueur;
-  const barre = (r)=>{ const m = stats(r).pvMax, k = Math.max(0, r.pvAff / m), cl = k > 0.5 ? '' : (k > 0.2 ? 'moyen' : 'bas');
-    return '<div class="barre"><i class="' + cl + '" style="width:' + (k * 100).toFixed(1) + '%"></i></div>'; };
+  const barre = (r)=>{ const m = stats(r).pvMax, k = Math.max(0, r.pvAff / m), kf = Math.max(k, (r.pvFant ?? r.pvAff) / m), cl = k > 0.5 ? '' : (k > 0.2 ? 'moyen' : 'bas');
+    return '<div class="barre"><span class="pvl">PV</span><b style="width:' + (kf * 100).toFixed(1) + '%"></b><i class="' + cl + '" style="width:' + (k * 100).toFixed(1) + '%"></i></div>'; };
   infoE.style.display = combat.montrerE ? 'block' : 'none';
   infoJ.style.display = combat.montrerJ ? 'block' : 'none';
   const badge = (r)=> r.statut ? ' <span style="background:' + ({para:'#e0b000',poison:'#9040c0',sommeil:'#708090',brulure:'#e05020'})[r.statut] + ';color:#fff;border-radius:4px;padding:0 4px;font-size:.75em">' + COURTS_STATUTS[r.statut] + '</span>' : '';
@@ -5022,14 +5099,18 @@ function majInfos(){
 /* les barres de PV descendent doucement ; on attend qu'elles soient arrivées */
 function majBarres(dt){
   if (!combat) return;
-  let bouge = false;
+  let bouge = false, bougeFant = false;
   [combat.ennemi, combat.joueur].forEach(r=>{
+    // la trace rouge des dégâts : elle attend un instant, puis rejoint la barre
+    if (r.pvFant === undefined || r.pvFant < r.pvAff) r.pvFant = r.pvAff;
+    else if (r.pvFant > r.pvAff){ r.attFant = (r.attFant || 0) + dt; if (r.attFant > 350){ r.pvFant = Math.max(r.pvAff, r.pvFant - stats(r).pvMax * dt / 1400); bougeFant = true; } }
+    else r.attFant = 0;
     if (r.pvAff === r.pv) return;
     const pas = stats(r).pvMax * dt / 900;
     r.pvAff = r.pvAff > r.pv ? Math.max(r.pv, r.pvAff - pas) : Math.min(r.pv, r.pvAff + pas);
     bouge = true;
   });
-  if (bouge || combat.infosSales){ combat.infosSales = false; majInfos(); }
+  if (bouge || bougeFant || combat.infosSales){ combat.infosSales = false; majInfos(); }
 }
 async function attendreBarres(){ while (combat && (combat.ennemi.pvAff !== combat.ennemi.pv || combat.joueur.pvAff !== combat.joueur.pv)) await prochaineImage(); }
 /* une petite animation jouée dans le dessin du combat */
@@ -5193,7 +5274,7 @@ async function attaquer(qui, cible, id, estJoueur){
     if (a.vole){ sfx('baisse'); await anim(estJoueur ? 'baisseE' : 'baisseJ', 600); await changerStat(cible, !estJoueur, a.vole, -1); await changerStat(qui, estJoueur, a.vole, 1); return; }
     if (a.soi){ sfx('soutien'); await anim(estJoueur ? 'hausseJ' : 'hausseE', 600); await changerStat(qui, estJoueur, a.soi[0], a.soi[1]); return; }
     if (a.baisse){ sfx('baisse'); await anim(estJoueur ? 'baisseE' : 'baisseJ', 600); await changerStat(cible, !estJoueur, a.baisse[0], -a.baisse[1]); return; }
-    if (a.soin){ const m = stats(qui).pvMax; if (qui.pv >= m){ await parle('Mais ses PV sont déjà au maximum.'); return; } sfx('soin'); await anim(estJoueur ? 'hausseJ' : 'hausseE', 600); qui.pv = Math.min(m, qui.pv + Math.ceil(m * a.soin)); await attendreBarres(); await parle(leNom(qui, estJoueur) + ' se régénère !'); return; }
+    if (a.soin){ const m = stats(qui).pvMax; if (qui.pv >= m){ await parle('Mais ses PV sont déjà au maximum.'); return; } sfx('soin'); await anim(estJoueur ? 'hausseJ' : 'hausseE', 600); const av = qui.pv; qui.pv = Math.min(m, qui.pv + Math.ceil(m * a.soin)); chiffre(qui.pv - av, !estJoueur, 'soin'); await attendreBarres(); await parle(leNom(qui, estJoueur) + ' se régénère !'); return; }
     if (a.statut){ if (!(await poserStatut(cible, !estJoueur, a.statut[0]))) await parle('Mais ça n\'a aucun effet.'); return; }
     return;
   }
@@ -5201,7 +5282,9 @@ async function attaquer(qui, cible, id, estJoueur){
   sfx(eff > 1 || crit ? 'coupFort' : eff < 1 ? 'coupFaible' : 'coup');
   await anim(estJoueur ? 'toucheE' : 'toucheJ', 520, { typeAtt:a.type, fort: eff > 1 || crit });
   const tient = cible.pv > 1 && cible.pv - d <= 0 && D.equipe.includes(cible) && lien(cible) >= 200 && Math.random() < 0.15;
+  const avant = cible.pv;
   cible.pv = tient ? 1 : Math.max(0, cible.pv - d);
+  chiffre(avant - cible.pv, estJoueur, eff > 1 ? 'fort' : eff < 1 ? 'faible' : crit ? 'fort' : '');
   await attendreBarres();
   if (tient) await parle(nomR(cible) + ' tient bon pour ne pas te décevoir !');
   if (crit) await parle('Coup critique !');
@@ -5394,7 +5477,7 @@ function dessinerCombat(t){
   let dxE = glisse, dyE = 0, visE = combat.ennemiVu;
   if (fx){
     if (fx.type === 'elanE') dxE -= Math.round(Math.sin(k * Math.PI) * 10);
-    if (fx.type === 'toucheE') visE = visE && Math.floor(k * 8) % 2 === 0;
+    if (fx.type === 'toucheE') combat.blancE = k < 0.6 && Math.floor(k * 7) % 2 === 0;
     if (fx.type === 'koE') dyE = Math.round(k * 50);
     if (fx.type === 'entreeE') dxE += Math.round((1 - k) * W * 0.5);
   }
@@ -5413,20 +5496,20 @@ function dessinerCombat(t){
   if (visE && !combat.dr && !(fx && fx.type === 'koE' && k >= 1)){
     const img = imageRobot(combat.ennemi.esp, false, combat.ennemi.brillant), l = 32 * sE;
     ctx.save(); if (fx && fx.type === 'koE'){ ctx.beginPath(); ctx.rect(0, 0, W, ey + 4); ctx.clip(); }
-    ctx.imageSmoothingEnabled = !!img.hd; ctx.drawImage(img, ex - l / 2 + dxE, ey - l + 6 + dyE, l, l); ctx.imageSmoothingEnabled = false; ctx.restore();
+    dessinerRobotCombat(img, ex + dxE, ey + 6 + dyE, l, fx && fx.type === 'toucheE' && combat.blancE, t, 0, !(fx && fx.type === 'koE')); ctx.restore();
   }
   // robot du joueur (de dos)
   let dxJ = -glisse, dyJ = 0, visJ = combat.joueurVu;
   if (fx){
     if (fx.type === 'elanJ') dxJ += Math.round(Math.sin(k * Math.PI) * 12);
-    if (fx.type === 'toucheJ') visJ = visJ && Math.floor(k * 8) % 2 === 0;
+    if (fx.type === 'toucheJ') combat.blancJ = k < 0.6 && Math.floor(k * 7) % 2 === 0;
     if (fx.type === 'koJ') dyJ = Math.round(k * 70);
     if (fx.type === 'entreeJ') dxJ -= Math.round((1 - k) * W * 0.5);
   }
   if (visJ){
     const img = imageRobot(combat.joueur.esp, true, combat.joueur.brillant), l = 32 * sJ;
     ctx.save(); if (fx && fx.type === 'koJ'){ ctx.beginPath(); ctx.rect(0, 0, W, jy + 6); ctx.clip(); }
-    ctx.imageSmoothingEnabled = !!img.hd; ctx.drawImage(img, jx - l / 2 + dxJ, jy - l + 8 + dyJ, l, l); ctx.imageSmoothingEnabled = false; ctx.restore();
+    dessinerRobotCombat(img, jx + dxJ, jy + 8 + dyJ, l, fx && fx.type === 'toucheJ' && combat.blancJ, t, 1.7, !(fx && fx.type === 'koJ')); ctx.restore();
   }
   // la capsule
   const caps = DECORS.capsule;
@@ -5442,7 +5525,7 @@ function dessinerCombat(t){
   // effets : particules selon le type de l'attaque, hausses et baisses, statuts, robot brillant
   if (fx){
     const surE = /E$/.test(fx.type), cx = surE ? ex : jx, cy = surE ? ey - 30 : jy - 44, sc = surE ? 1 : 1.35;
-    if (/^touche/.test(fx.type) && fx.typeAtt) particules(fx.typeAtt, cx, cy, k, fx.fort, sc, t);
+    if (/^touche/.test(fx.type) && fx.typeAtt){ anneauImpact(fx.typeAtt, cx, cy, k, sc, fx.fort); particules(fx.typeAtt, cx, cy, k, fx.fort, sc, t); }
     if (/^hausse/.test(fx.type) || /^baisse/.test(fx.type)){
       const monte = /^hausse/.test(fx.type);
       ctx.fillStyle = monte ? 'rgba(120,200,255,0.9)' : 'rgba(255,90,120,0.9)';
@@ -5459,6 +5542,7 @@ function dessinerCombat(t){
         ctx.fillStyle = i % 2 ? '#fff6a0' : '#ffffff'; ctx.fillRect(x - 1, y - 3, 2, 6); ctx.fillRect(x - 3, y - 1, 6, 2); }
     }
   }
+  dessinerNombres(t, ex, ey, jx, jy);
   ctx.restore();
   if (fx && fx.fort && /^touche/.test(fx.type) && k < 0.12){ ctx.fillStyle = 'rgba(255,255,255,' + (0.5 * (1 - k / 0.12)) + ')'; ctx.fillRect(0, 0, W, H); }
   if (fx && k >= 1){ const f = fx.fin; combat.fx = null; f(); }
@@ -5475,7 +5559,8 @@ function dessinerDresseur(coul, x, y){
 function particules(type, cx, cy, k, fort, sc, t){
   const n = fort ? 1.5 : 1, R = (i)=> hasard(i * 37 + 11);
   ctx.save();
-  type = { 'Colère':'Feu', 'Gourmandise':'Eau', 'Envie':'Plante' }[type] || type;
+  if (type === 'Gourmandise' || type === 'Envie'){ particulesPeche(type, cx, cy, k, n, sc, t); ctx.restore(); return; }
+  type = { 'Colère':'Feu' }[type] || type;
   if (type === 'Avarice'){   // des pièces d'or qui volent
     for (let i = 0; i < 9 * n; i++){ const r = R(i), a = i / (9 * n) * 6.28 + r() * 0.6, d = k * 42 * sc, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d - Math.sin(k * 3.14) * 12 * sc, w = Math.abs(Math.cos(t / 80 + i)) * 4 * sc + 1;
       ctx.fillStyle = '#f0c030'; ctx.beginPath(); ctx.ellipse(x, y, w, 4 * sc, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#fff0a0'; ctx.fillRect(x - 0.5, y - 2 * sc, 1, 2 * sc); }
