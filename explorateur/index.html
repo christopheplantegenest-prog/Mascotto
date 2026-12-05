@@ -1526,7 +1526,7 @@ async function ouvrirMenuPrincipal(){
   await scene(async ()=>{
     for (;;){
       const h = new Date();
-      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', 'SON : ' + (SON.actif ? 'OUI' : 'NON'), 'NOUVELLE PARTIE', 'DÉPLACEMENT : ' + (modeTrace ? 'TRACÉ' : 'TOUCHER')].concat(invitationInstall ? ['INSTALLER LE JEU'] : [], ['FERMER']), { haut:true,
+      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', 'SON : ' + (SON.actif ? 'OUI' : 'NON'), 'NOUVELLE PARTIE', 'DÉPLACEMENT : ' + (modeTrace ? 'TRACÉ' : 'TOUCHER')].concat(peutInstaller() ? ['INSTALLER LE JEU'] : [], ['FERMER']), { haut:true,
         titre: String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') + (estNuit() ? ' · nuit' : ' · jour') });
       if (c === 0) await menuEquipe(false);
       else if (c === 1) await menuSac(false);
@@ -1534,7 +1534,7 @@ async function ouvrirMenuPrincipal(){
       else if (c === 3) await carteDresseur();
       else if (c === 4){ basculerSon(); if (SON.actif) musique(zone.musique, true); }
       else if (c === 5){ if (await question('Tout effacer et recommencer ?', ['Non', 'Oui']) === 1){ D = partieNeuve(); demarrerPartie(); return; } }
-      else if (c === 7 && invitationInstall){ await installerJeu(); }
+      else if (c === 7 && peutInstaller()){ await installerJeu(); }
       else if (c === 6){ basculerTrace(); await parle(modeTrace ? ['Déplacement au tracé : dessine le chemin du doigt, ton personnage le suit.', 'Un simple toucher marche toujours pour aller quelque part ou parler.'] : ['Déplacement au toucher : touche une case, ton personnage y va tout seul.']); }
       else return;
     }
@@ -4562,6 +4562,36 @@ Object.assign(VARIANTES_HD, {
 CADRE_HD.usineForge = [7.6, 7];
 (function relancerPlanches(){ let reste = 0; for (const [cle, [src, f]] of Object.entries(VARIANTES_HD)){ if (DECOR_HD[cle]) continue; if (DECOR_HD[src]) DECOR_HD[cle] = f(DECOR_HD[src]); else reste++; } if (reste) setTimeout(relancerPlanches, 400); })();
 /* =====================================================================================
+   LES CHEMINS QUI NE MÈNENT NULLE PART
+   Une route qui finit dans les arbres ou dans la lave fait croire à un passage : on les
+   raccourcit. Une sortie cachée dans les arbres (Mirage → Ascension) reçoit sa route.
+   ===================================================================================== */
+function retoucherPlan(id, cases, ch){
+  const z = ZONES[id]; if (!z) return;
+  cases.forEach(([x, y])=>{ const r = z.plan[y]; if (r && x >= 0 && x < r.length) z.plan[y] = r.slice(0, x) + ch + r.slice(x + 1); });
+}
+const colonne = (x, y0, y1)=> Array.from({ length:y1 - y0 + 1 }, (_, i)=> [x, y0 + i]);
+const rangee  = (y, x0, x1)=> Array.from({ length:x1 - x0 + 1 }, (_, i)=> [x0 + i, y]);
+// Mirage : la route monte vers l'Ascension entre la boutique et la Galerie, puis passe la barricade ;
+// plus de route au sud
+retoucherPlan('mirage', colonne(13, 1, 6), '=');
+retoucherPlan('mirage', [[12, 1], [11, 1], [11, 0]], '=');
+retoucherPlan('mirage', colonne(11, 8, 17), '.');
+retoucherPlan('mirage', rangee(7, 32, 34), '.');
+// Aurum, Hautecime : la grande rue s'arrête à la première maison au lieu de buter contre le bord
+retoucherPlan('aurum', rangee(7, 1, 3), '.');
+retoucherPlan('hautecime', rangee(12, 1, 3), 'n');
+// Route 4 : la route tourne vers l'entrée de la mine au lieu de finir dans les arbres
+retoucherPlan('route4', rangee(7, 17, 18), '.');
+retoucherPlan('route4', colonne(16, 5, 6), '=');
+// Hauts-Fourneaux, Festin : la rue du sud finissait dans la lave ou dans les arbres
+retoucherPlan('hautsFourneaux', colonne(12, 8, 18), 'g');
+retoucherPlan('festin', colonne(11, 9, 18), '.');
+// Route 3 : la trouée dans les arbres du nord ne menait nulle part
+retoucherPlan('route3', rangee(1, 13, 17), 'T');
+// le lampadaire qui gênait la nouvelle route de Mirage se range au coin de la boutique
+(ZONES.mirage.accessoires || []).forEach(a=>{ if (a[0] === 'lampadaire' && a[1] === 13 && a[2] === 6) a[1] = 12; });
+/* =====================================================================================
    L'AMBIANCE SUR LA CARTE (graphismes, lot 1)
    - la lumière suit l'heure du téléphone : matin doré, soir orangé (la nuit existait déjà),
      et la nuit, les portes des maisons s'éclairent ;
@@ -4872,11 +4902,24 @@ dessinerVoile = function(t){
 let invitationInstall = null;
 window.addEventListener('beforeinstallprompt', (e)=>{ e.preventDefault(); invitationInstall = e; });
 window.addEventListener('appinstalled', ()=>{ invitationInstall = null; });
+const jeuInstalle = ()=> matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const dansMascotto = ()=> { try { return window.top !== window; } catch(e){ return true; } };
+function peutInstaller(){ return dansMascotto() || !jeuInstalle(); }
 async function installerJeu(){
-  if (!invitationInstall){ await parle(['Le jeu est déjà installé, ou ton téléphone ne propose pas l\'installation ici.', 'Dans Chrome : menu ⋮, puis « Ajouter à l\'écran d\'accueil ».']); return; }
-  const e = invitationInstall; invitationInstall = null;
-  e.prompt(); const choix = await e.userChoice.catch(()=> null);
-  if (choix && choix.outcome === 'accepted') await parle(['Explorateur est installé ! Son icône est sur ton écran d\'accueil.', 'Tout le jeu reste dans ton téléphone : plus besoin d\'attendre les images.']);
+  // ouvert dans Mascotto : l'installation n'est possible que dans Chrome, sur la page du jeu
+  if (dansMascotto()){
+    await parle(['Le jeu va s\'ouvrir dans Chrome.', 'Là, touche INSTALLER, ou le menu ⋮ puis « Installer l\'application ».']);
+    const url = new URL('index.html', location.href).href;
+    try { await navigator.clipboard.writeText(url); } catch(e){}
+    // Android : on force l'ouverture dans Chrome (sinon l'appli Mascotto l'ouvrirait chez elle)
+    const cible = /Android/i.test(navigator.userAgent) ? 'intent://' + url.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end' : url;
+    window.open(cible, '_blank'); return; }
+  if (invitationInstall){
+    const e = invitationInstall; invitationInstall = null;
+    e.prompt(); const choix = await e.userChoice.catch(()=> null);
+    if (choix && choix.outcome === 'accepted'){ await parle(['Explorateur est installé ! Son icône est sur ton écran d\'accueil.']); return; }
+  }
+  await parle(['Dans Chrome : touche le menu ⋮ en haut à droite,', 'puis « Installer l\'application » ou « Ajouter à l\'écran d\'accueil ».']);
 }
 if ('serviceWorker' in navigator) window.addEventListener('load', ()=> navigator.serviceWorker.register('sw.js').catch(()=>{}));
 /* =====================================================================================
