@@ -507,7 +507,7 @@ function teinteBrillante(src){
   g.putImageData(im, 0, 0); c.hd = src.hd; return c;
 }
 const urlsRobots = {};
-function urlRobot(id, brillant){ const k = id + (brillant ? '*' : ''); return urlsRobots[k] || (urlsRobots[k] = imageRobot(id, false, brillant).toDataURL()); }
+function urlRobot(id, brillant){ const k = id + (brillant ? '*' : ''); if (urlsRobots[k]) return urlsRobots[k]; const im = imageRobot(id, false, brillant); return (urlsRobots[k] = im.toDataURL ? im.toDataURL() : im.src); }
 
 /* ---------- Le son : bruitages et musiques synthétisés (Web Audio, rien à télécharger) ----------
    Le son démarre au premier toucher (les téléphones l'exigent). MENU → SON pour le couper. */
@@ -2604,14 +2604,17 @@ function chargerImagesFichiers(){
   const charger = (src, faire)=> taches.push(()=> chargerImage('img/' + src).then(im=>{ if (im) faire(im); }));
   Object.entries(ESPECES).forEach(([id, e])=>{
     const v = e.vues || {};
-    if (v.face) charger(v.face, (im)=>{ robotsHD[id] = auCarre(im); });
-    if (v.dos) charger(v.dos, (im)=>{ robotsHD[id + ':dos'] = auCarre(im); });
-    if (v.mf) charger(v.mf, (im)=>{ robotsHD[id + ':m:bas'] = auCarre(im); });
-    if (v.md) charger(v.md, (im)=>{ robotsHD[id + ':m:haut'] = auCarre(im); });
-    if (v.mp) charger(v.mp, (im)=>{ const c = auCarre(im); robotsHD[id + ':m:gauche'] = c; robotsHD[id + ':m:droite'] = miroir(c); });
+    // img/c : les robots déjà détourés et mis au carré (gen_carres.py) — rien à recalculer au démarrage
+    const carre = (f)=> f.replace(/^r\//, 'c/'), hd = (im)=>{ im.hd = true; return im; };
+    if (v.face) charger(carre(v.face), (im)=>{ robotsHD[id] = hd(im); });
+    if (v.dos) charger(carre(v.dos), (im)=>{ robotsHD[id + ':dos'] = hd(im); });
+    if (v.mf) charger(carre(v.mf), (im)=>{ robotsHD[id + ':m:bas'] = hd(im); });
+    if (v.md) charger(carre(v.md), (im)=>{ robotsHD[id + ':m:haut'] = hd(im); });
+    if (v.mp){ charger(carre(v.mp), (im)=>{ robotsHD[id + ':m:gauche'] = hd(im); }); charger(carre(v.mp).replace('_mp.webp', '_mpm.webp'), (im)=>{ robotsHD[id + ':m:droite'] = hd(im); }); }
   });
-  Object.entries(FICHIERS_DECOR).forEach(([k, src])=> charger(src, (im)=>{ const c = canevas(im.width, im.height); c.getContext('2d').drawImage(im, 0, 0); c.hd = true; DECOR_HD[k] = c; }));
-  Object.entries(FICHIERS_PERSOS).forEach(([k, src])=> charger(src, (im)=>{ const c = canevas(im.width, im.height); c.getContext('2d').drawImage(im, 0, 0); PERSO_HD[k] = c; }));
+  // les images servent telles quelles (pas de copie : moins de mémoire, le téléphone garde le jeu en vie plus longtemps)
+  Object.entries(FICHIERS_DECOR).forEach(([k, src])=> charger(src, (im)=>{ im.hd = true; DECOR_HD[k] = im; }));
+  Object.entries(FICHIERS_PERSOS).forEach(([k, src])=> charger(src, (im)=>{ PERSO_HD[k] = im; }));
   // un écran clair avec une barre, jamais un écran noir
   const ecranC = document.createElement('div');
   ecranC.style.cssText = 'position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:#e8f4e0; font:600 18px system-ui, sans-serif; color:#305030;';
@@ -4960,6 +4963,17 @@ chargerRobotsHD = async function(){
       for (const [k, src] of Object.entries(ps || {})){ if (FICHIERS_PERSOS[k] || !src) continue; poserPersoHD(k, src); garderImage('p', k, src); } }
   } catch(e){ await reprendreImagesGardees(); }
 };
+
+/* REPRENDRE LÀ OÙ ON EN ÉTAIT
+   Quand on quitte l'appli (autre appli, écran éteint), la partie est notée tout de suite : si le
+   téléphone ferme le jeu en arrière-plan, il repart exactement au même endroit. */
+const noterEnPartant = ()=>{ try { if (D && joueur && mode === 'monde') sauver(); } catch(e){} };
+document.addEventListener('visibilitychange', ()=>{ if (document.hidden) noterEnPartant(); });
+window.addEventListener('pagehide', noterEnPartant);
+/* une nouvelle version arrivée pendant l'écran de chargement : on la prend tout de suite ;
+   plus tard, elle attend le prochain lancement (jamais de rechargement en pleine partie) */
+let partieLancee = false;
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', ()=>{ if (!partieLancee && navigator.serviceWorker.controller) location.reload(); });
 /* =====================================================================================
    LE DÉPLACEMENT AU TRACÉ (option du MENU) : on dessine le chemin du doigt, le héros le suit.
    Un simple toucher garde le comportement habituel (aller, parler, entrer).
@@ -5997,6 +6011,7 @@ chargerImagesFichiers().then(()=>{
   ajuster();
   demarrerPartie();
   requestAnimationFrame(boucle);
+  partieLancee = true;
   chargerRobotsHD();
 });
 </script>
