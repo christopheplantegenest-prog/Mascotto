@@ -1344,11 +1344,14 @@ const fondu = document.getElementById('fondu'), nomZoneEl = document.getElementB
 let minuterieNom = null;
 async function changerZone(s){
   await scene(async ()=>{
-    sfx('porte'); fondu.style.opacity = '1'; await attendre(150);
+    sfx('porte');
+    // plus d'écran noir : un cercle qui se referme sur toi (une porte), ou un balayage dans le sens de la marche (un bord de carte)
+    const genre = s.porte || !zone.exterieur || !(ZONES[s.vers] || {}).exterieur ? 'iris' : 'balayage', sens = joueur.dir;
+    await voiler(genre, sens);
     const venantDe = zone.id;
     entrerZone(s.vers, s.ax, s.ay, s.dir);
     sauver();
-    await attendre(40); fondu.style.opacity = '0';
+    devoiler(genre, sens);
     if (zone.exterieur){ nomZoneEl.textContent = zone.nom; nomZoneEl.style.display = 'block'; clearTimeout(minuterieNom);
       minuterieNom = setTimeout(()=> nomZoneEl.style.display = 'none', 1800); }
     else nomZoneEl.style.display = 'none';
@@ -4798,6 +4801,50 @@ function dessinerNombres(t, ex, ey, jx, jy){
   .xp { height:5px; background:#1c2028; border:1px solid #14171d; } .xp i { background:linear-gradient(#a0e0ff, #40a0f0); }
 `; document.head.appendChild(st); })();
 /* =====================================================================================
+   LES TRANSITIONS (graphismes, lot 4) : plus jamais d'écran noir.
+   - une porte : un cercle de couleur se referme sur toi, puis se rouvre dans la nouvelle pièce ;
+   - un bord de carte : un balayage coloré dans le sens de la marche ;
+   - l'entrée en combat : des bandes bleues et violettes (au lieu de noires) ;
+   - la sortie de combat : le cercle se rouvre sur toi.
+   Les fondus qui restent (cinématiques, défaite) passent du noir à un dégradé bleu-violet.
+   ===================================================================================== */
+let voile = null;
+const DUREE_VOILE = 230;
+function voiler(genre, sens){ return new Promise(r=>{ voile = { genre, sens, debut: performance.now(), duree: DUREE_VOILE, ferme: true, fin: r }; }); }
+function devoiler(genre, sens){ voile = { genre, sens: sens || 'bas', debut: performance.now(), duree: DUREE_VOILE + 60, ferme: false }; }
+function dessinerVoile(t){
+  if (!voile) return;
+  let k = Math.min(1, (t - voile.debut) / voile.duree);
+  const fini = k >= 1;
+  k = voile.ferme ? k : 1 - k;                    // k = part de l'écran couverte
+  const e = k * k * (3 - 2 * k), W = LARG, H = HAUT;
+  const grad = ctx.createLinearGradient(0, 0, W, H); grad.addColorStop(0, '#24357e'); grad.addColorStop(1, '#5a2a86');
+  ctx.save();
+  if (voile.genre === 'iris'){
+    const pj = positionPixel(joueur), cx = pj.x + T / 2 - cam.x, cy = pj.y + T / 2 - cam.y, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 8;
+    const r = Math.max(0, R * (1 - e));
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(cx, cy, r, 0, Math.PI * 2, true); ctx.fill('evenodd');
+    if (r > 1){ ctx.strokeStyle = 'rgba(140,230,255,0.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,140,230,0.4)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(cx, cy, r + 3, 0, 7); ctx.stroke(); }
+  } else {
+    const s = voile.sens, horiz = s === 'gauche' || s === 'droite', L = (horiz ? W : H) * e;
+    // en fermant, le voile arrive par le côté vers lequel on marche ; en ouvrant, il repart de l'autre côté
+    const depuisDebut = voile.ferme ? (s === 'gauche' || s === 'haut') : (s === 'droite' || s === 'bas');
+    ctx.fillStyle = grad;
+    if (horiz){ const x = depuisDebut ? 0 : W - L; ctx.fillRect(x, 0, L, H); ctx.fillStyle = 'rgba(140,230,255,0.85)'; ctx.fillRect(depuisDebut ? x + L - 2 : x, 0, 2, H); }
+    else { const y = depuisDebut ? 0 : H - L; ctx.fillRect(0, y, W, L); ctx.fillStyle = 'rgba(140,230,255,0.85)'; ctx.fillRect(0, depuisDebut ? y + L - 2 : y, W, 2); }
+  }
+  ctx.restore();
+  if (fini){ const f = voile.fin; if (voile.ferme){ voile.debut = t; voile.duree = 1e9; voile.fin = null; voile.tenu = true; } else voile = null; if (f) f(); }
+}
+/* le voile fermé reste affiché (couvrant tout) jusqu'à ce qu'on l'ouvre */
+const dessinerVoileBase = dessinerVoile;
+dessinerVoile = function(t){
+  if (voile && voile.tenu){ const grad = ctx.createLinearGradient(0, 0, LARG, HAUT); grad.addColorStop(0, '#24357e'); grad.addColorStop(1, '#5a2a86'); ctx.fillStyle = grad; ctx.fillRect(0, 0, LARG, HAUT); return; }
+  dessinerVoileBase(t);
+};
+(function(){ const f = document.getElementById('fondu'); if (f) f.style.background = 'linear-gradient(135deg, #24357e, #5a2a86)'; })();
+/* =====================================================================================
    LE DÉPLACEMENT AU TRACÉ (option du MENU) : on dessine le chemin du doigt, le héros le suit.
    Un simple toucher garde le comportement habituel (aller, parler, entrer).
    Le trait passe par des cases ; entre deux cases du trait, le héros prend le plus court
@@ -5163,7 +5210,7 @@ async function combattre(ennemis, dresseur, opts){
     }
   } finally {
     infoE.style.display = infoJ.style.display = 'none';
-    mode = 'monde'; combat = null; occupe--;
+    mode = 'monde'; combat = null; occupe--; devoiler('iris');
     if (SON.piste === 'victoire') setTimeout(()=>{ if (SON.piste === 'victoire' && mode === 'monde') musique(zone.musique); }, 3200);
     else musique(zone.musique);
     sauver();
@@ -5784,8 +5831,11 @@ function boucle(maintenant){
   else if (mode === 'cine') dessinerCine(maintenant);
   else { majBarres(dt); dessinerCombat(maintenant); }
   if (transition){ const k = Math.min(1, (maintenant - transition.debut) / transition.duree), n = 10, h = HAUT / n;
-    ctx.fillStyle = '#101018'; for (let i = 0; i < n; i++){ const w = LARG * Math.min(1, k * 1.6 - (i % 2) * 0.25); if (w <= 0) continue; ctx.fillRect(i % 2 ? LARG - w : 0, i * h, w, h + 1); }
+    for (let i = 0; i < n; i++){ const w = LARG * Math.min(1, k * 1.6 - (i % 2) * 0.25); if (w <= 0) continue;   // des bandes de couleur, pas du noir
+      const x = i % 2 ? LARG - w : 0; ctx.fillStyle = i % 2 ? '#3a2a8a' : '#1e4a9a'; ctx.fillRect(x, i * h, w, h + 1);
+      ctx.fillStyle = 'rgba(140,230,255,0.9)'; ctx.fillRect(i % 2 ? x : x + w - 2, i * h, 2, h + 1); }
     if (k >= 1 && transition.fin){ const f = transition.fin; transition.fin = null; f(); } }
+  dessinerVoile(maintenant);
   images++;
   if (maintenant - fpsDepuis >= 1000){
     if (fpsVisible) fpsEl.textContent = images + ' img/s · pire ' + Math.round(pireImage) + ' ms';
