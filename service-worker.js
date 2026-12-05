@@ -1,4 +1,4 @@
-const CACHE_NAME = "mascotto-v855";
+const CACHE_NAME = "mascotto-v856";
 const ASSETS = [
   "./",
   "./index.html",
@@ -29,7 +29,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       /* v590 : la voix Piper est retirée — son cache « mascotto-voix » (≈50 Mo) est supprimé comme les autres */
-      Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== "mascotto-chambres").map((k) => caches.delete(k)))
+      /* v856 : les caches du mini-jeu installé (explorateur-…) ne sont pas à Mascotto : on n'y touche pas */
+      Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== "mascotto-chambres" && !k.startsWith("explorateur-")).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();

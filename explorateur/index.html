@@ -3106,7 +3106,7 @@ async function cinematiqueNavette(versAurum){
 }
 function dessinerCine(t){
   if (!cine) return;
-  const W = LARG, H = HAUT, k = Math.min(1, (t - cine.debut) / cine.duree), hz = H * 0.46, nuit = estNuit();
+  const W = LARG, H = HAUT, k = Math.max(0, Math.min(1, (t - cine.debut) / cine.duree)), hz = H * 0.46, nuit = estNuit();
   // le ciel et la mer
   const ciel = ctx.createLinearGradient(0, 0, 0, hz);
   (nuit ? ['#04041a', '#1a1450', '#40307a'] : ['#2a3a8c', '#8a6ac8', '#f4b0c0']).forEach((c, i, a)=> ciel.addColorStop(i / (a.length - 1), c));
@@ -4505,7 +4505,7 @@ async function generique(){
 const dessinerCineAvantFin = dessinerCine;
 dessinerCine = function(t){
   if (!cine || !cine.credits) return dessinerCineAvantFin(t);
-  const W = LARG, H = HAUT, k = Math.min(1, (t - cine.debut) / cine.duree);
+  const W = LARG, H = HAUT, k = Math.max(0, Math.min(1, (t - cine.debut) / cine.duree));
   ctx.fillStyle = '#05040f'; ctx.fillRect(0, 0, W, H);
   for (let i = 0; i < 70; i++){ const r = hasard(i * 7 + 1), y = (r() * H + t / (60 + r() * 80)) % H; ctx.fillStyle = 'rgba(255,255,255,' + (0.3 + r() * 0.6) + ')'; ctx.fillRect(r() * W, y, 1, 1); }
   // la colonie, au loin, qui se rallume ville par ville
@@ -4825,7 +4825,7 @@ function dessinerNombres(t, ex, ey, jx, jy){
   combat.nombres = combat.nombres.filter(n=> t - n.debut < 1100);
   ctx.save(); ctx.textAlign = 'center';
   for (const n of combat.nombres){
-    const k = (t - n.debut) / 1100, x = (n.surE ? ex : jx) + (n.surE ? 18 : 22), base = n.surE ? ey - 58 : jy - 86;
+    const k = Math.max(0, (t - n.debut) / 1100), x = (n.surE ? ex : jx) + (n.surE ? 18 : 22), base = n.surE ? ey - 58 : jy - 86;
     const saut = k < 0.25 ? Math.sin(k / 0.25 * Math.PI) * 10 : 0, y = base - k * 14 - saut;
     const taille = n.genre === 'fort' ? 15 : n.genre === 'faible' ? 10 : 12;
     ctx.font = 'bold ' + taille + 'px system-ui, sans-serif'; ctx.globalAlpha = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
@@ -4862,7 +4862,7 @@ function voiler(genre, sens){ return new Promise(r=>{ voile = { genre, sens, deb
 function devoiler(genre, sens){ voile = { genre, sens: sens || 'bas', debut: performance.now(), duree: DUREE_VOILE + 60, ferme: false }; }
 function dessinerVoile(t){
   if (!voile) return;
-  let k = Math.min(1, (t - voile.debut) / voile.duree);
+  let k = Math.max(0, Math.min(1, (t - voile.debut) / voile.duree));
   const fini = k >= 1;
   k = voile.ferme ? k : 1 - k;                    // k = part de l'écran couverte
   const e = k * k * (3 - 2 * k), W = LARG, H = HAUT;
@@ -4922,6 +4922,44 @@ async function installerJeu(){
   await parle(['Dans Chrome : touche le menu ⋮ en haut à droite,', 'puis « Installer l\'application » ou « Ajouter à l\'écran d\'accueil ».']);
 }
 if ('serviceWorker' in navigator) window.addEventListener('load', ()=> navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
+/* LES IMAGES POSÉES DANS MASCOTTO, GARDÉES POUR L'APPLI INSTALLÉE
+   Quand le jeu est ouvert depuis Mascotto, les images que les fichiers du jeu n'ont pas encore
+   (planches posées depuis le dernier export) sont rangées dans le téléphone. L'appli installée,
+   qui n'a pas accès à Mascotto, les reprend de là au démarrage : il suffit d'avoir ouvert le jeu
+   une fois depuis Mascotto. */
+const CACHE_MASCOTTO = 'explorateur-mascotto';
+const cleGardee = (genre, k)=> new URL('mascotto/' + genre + '/' + encodeURIComponent(k), location.href).href;
+async function garderImage(genre, k, src){
+  try { const r = await fetch(src); if (!r.ok) return; const c = await caches.open(CACHE_MASCOTTO);
+    await c.put(cleGardee(genre, k), new Response(await r.blob(), { headers:{ 'content-type': r.headers.get('content-type') || 'image/png' } })); } catch(e){}
+}
+function poserPersoHD(k, src){ const im = new Image(); im.onload = ()=>{ const c = canevas(im.width, im.height); c.getContext('2d').drawImage(im, 0, 0); PERSO_HD[k] = c; }; im.src = src; }
+async function reprendreImagesGardees(){
+  try {
+    if (!('caches' in window)) return;
+    const c = await caches.open(CACHE_MASCOTTO);
+    for (const req of await c.keys()){
+      const m = req.url.match(/\/mascotto\/(d|p)\/([^/?#]+)$/); if (!m) continue;
+      const genre = m[1], k = decodeURIComponent(m[2]);
+      if (genre === 'd' ? FICHIERS_DECOR[k] : FICHIERS_PERSOS[k]){ c.delete(req); continue; }   // l'export l'a rangée dans les fichiers : plus besoin
+      const r = await c.match(req); if (!r) continue;
+      const url = URL.createObjectURL(await r.blob());
+      if (genre === 'd') poserImageDecor(k, url); else poserPersoHD(k, url);
+    }
+  } catch(e){}
+}
+const chargerRobotsHDSeul = chargerRobotsHD;
+chargerRobotsHD = async function(){
+  let P = null; try { P = window.parent !== window ? window.parent : null; } catch(e){}
+  if (!P){ await reprendreImagesGardees(); return; }
+  try {
+    if (typeof P.explorateurImagesDecor === 'function'){ const dec = await P.explorateurImagesDecor();
+      for (const [k, src] of Object.entries(dec || {})){ if (FICHIERS_DECOR[k] || !src) continue; poserImageDecor(k, src); garderImage('d', k, src); } }
+    if (typeof P.explorateurImagesPersos === 'function'){ const ps = await P.explorateurImagesPersos();
+      for (const [k, src] of Object.entries(ps || {})){ if (FICHIERS_PERSOS[k] || !src) continue; poserPersoHD(k, src); garderImage('p', k, src); } }
+  } catch(e){ await reprendreImagesGardees(); }
+};
 /* =====================================================================================
    LE DÉPLACEMENT AU TRACÉ (option du MENU) : on dessine le chemin du doigt, le héros le suit.
    Un simple toucher garde le comportement habituel (aller, parler, entrer).
@@ -5581,7 +5619,7 @@ async function defaite(){
 /* ---------- Dessin du combat ---------- */
 function dessinerCombat(t){
   const W = LARG, H = HAUT, fx = combat.fx;
-  let k = 0; if (fx){ k = Math.min(1, (t - fx.debut) / fx.duree); }
+  let k = 0; if (fx){ k = Math.max(0, Math.min(1, (t - fx.debut) / fx.duree)); }   // l'image peut dater d'un poil avant le début de l'effet : jamais de k négatif
   // secousse de l'écran quand un coup porte
   let secX = 0, secY = 0;
   if (fx && (fx.type === 'toucheE' || fx.type === 'toucheJ') && k < 0.55){ const a = (fx.fort ? 3.5 : 1.5) * (1 - k / 0.55); secX = (Math.random() * 2 - 1) * a; secY = (Math.random() * 2 - 1) * a; }
@@ -5908,7 +5946,7 @@ function boucle(maintenant){
   if (mode === 'monde'){ majPnj(dt, maintenant); dessinerMonde(maintenant); }
   else if (mode === 'cine') dessinerCine(maintenant);
   else { majBarres(dt); dessinerCombat(maintenant); }
-  if (transition){ const k = Math.min(1, (maintenant - transition.debut) / transition.duree), n = 10, h = HAUT / n;
+  if (transition){ const k = Math.max(0, Math.min(1, (maintenant - transition.debut) / transition.duree)), n = 10, h = HAUT / n;
     for (let i = 0; i < n; i++){ const w = LARG * Math.min(1, k * 1.6 - (i % 2) * 0.25); if (w <= 0) continue;   // des bandes de couleur, pas du noir
       const x = i % 2 ? LARG - w : 0; ctx.fillStyle = i % 2 ? '#3a2a8a' : '#1e4a9a'; ctx.fillRect(x, i * h, w, h + 1);
       ctx.fillStyle = 'rgba(140,230,255,0.9)'; ctx.fillRect(i % 2 ? x : x + w - 2, i * h, 2, h + 1); }
@@ -5946,6 +5984,10 @@ function demarrerPartie(){
     scene(()=> parle(['Bienvenue dans Explorateur !', 'Touche l\'écran pour aller quelque part, ou touche quelqu\'un pour lui parler.', 'MENU, en haut : ton équipe et ton sac. Va parler à ta mère !']));
   }
 }
+/* une erreur de dessin ne doit jamais figer le jeu : on la note et l'image suivante repart */
+const boucleBrute = boucle;
+let erreursDessin = 0;
+boucle = function(t){ try { boucleBrute(t); } catch(e){ if (erreursDessin++ < 5) console.error('dessin :', e); try { ctx.restore(); } catch(_){} ctx.globalAlpha = 1; requestAnimationFrame(boucle); } };
 preparerTuiles();
 preparerTuilesEnPlus();
 preparerDecors();
