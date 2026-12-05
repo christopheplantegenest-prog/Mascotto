@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1b1f2a">
-<title>Explorateur — prototype</title>
+<title>Explorateur</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-192.png">
 <style>
   html, body { margin:0; height:100%; background:#1b1f2a; overflow:hidden; touch-action:none;
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
@@ -1523,7 +1526,7 @@ async function ouvrirMenuPrincipal(){
   await scene(async ()=>{
     for (;;){
       const h = new Date();
-      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', 'SON : ' + (SON.actif ? 'OUI' : 'NON'), 'NOUVELLE PARTIE', 'DÉPLACEMENT : ' + (modeTrace ? 'TRACÉ' : 'TOUCHER'), 'FERMER'], { haut:true,
+      const c = await demander(['ÉQUIPE', 'SAC', 'ROBODEX', 'CARTE', 'SON : ' + (SON.actif ? 'OUI' : 'NON'), 'NOUVELLE PARTIE', 'DÉPLACEMENT : ' + (modeTrace ? 'TRACÉ' : 'TOUCHER')].concat(invitationInstall ? ['INSTALLER LE JEU'] : [], ['FERMER']), { haut:true,
         titre: String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') + (estNuit() ? ' · nuit' : ' · jour') });
       if (c === 0) await menuEquipe(false);
       else if (c === 1) await menuSac(false);
@@ -1531,6 +1534,7 @@ async function ouvrirMenuPrincipal(){
       else if (c === 3) await carteDresseur();
       else if (c === 4){ basculerSon(); if (SON.actif) musique(zone.musique, true); }
       else if (c === 5){ if (await question('Tout effacer et recommencer ?', ['Non', 'Oui']) === 1){ D = partieNeuve(); demarrerPartie(); return; } }
+      else if (c === 7 && invitationInstall){ await installerJeu(); }
       else if (c === 6){ basculerTrace(); await parle(modeTrace ? ['Déplacement au tracé : dessine le chemin du doigt, ton personnage le suit.', 'Un simple toucher marche toujours pour aller quelque part ou parler.'] : ['Déplacement au toucher : touche une case, ton personnage y va tout seul.']); }
       else return;
     }
@@ -4844,6 +4848,23 @@ dessinerVoile = function(t){
   dessinerVoileBase(t);
 };
 (function(){ const f = document.getElementById('fondu'); if (f) f.style.background = 'linear-gradient(135deg, #24357e, #5a2a86)'; })();
+/* =====================================================================================
+   LE MINI-JEU COMME UNE APPLI À PART
+   Le service (sw.js) garde tous les fichiers du jeu dans le téléphone : après le premier
+   lancement, tout s'ouvre sans rien télécharger, même sans internet. Une mise à jour ne
+   retélécharge que les fichiers qui ont changé.
+   « INSTALLER LE JEU » apparaît dans le MENU quand le téléphone propose l'installation.
+   ===================================================================================== */
+let invitationInstall = null;
+window.addEventListener('beforeinstallprompt', (e)=>{ e.preventDefault(); invitationInstall = e; });
+window.addEventListener('appinstalled', ()=>{ invitationInstall = null; });
+async function installerJeu(){
+  if (!invitationInstall){ await parle(['Le jeu est déjà installé, ou ton téléphone ne propose pas l\'installation ici.', 'Dans Chrome : menu ⋮, puis « Ajouter à l\'écran d\'accueil ».']); return; }
+  const e = invitationInstall; invitationInstall = null;
+  e.prompt(); const choix = await e.userChoice.catch(()=> null);
+  if (choix && choix.outcome === 'accepted') await parle(['Explorateur est installé ! Son icône est sur ton écran d\'accueil.', 'Tout le jeu reste dans ton téléphone : plus besoin d\'attendre les images.']);
+}
+if ('serviceWorker' in navigator) window.addEventListener('load', ()=> navigator.serviceWorker.register('sw.js').catch(()=>{}));
 /* =====================================================================================
    LE DÉPLACEMENT AU TRACÉ (option du MENU) : on dessine le chemin du doigt, le héros le suit.
    Un simple toucher garde le comportement habituel (aller, parler, entrer).
