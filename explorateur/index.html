@@ -4974,6 +4974,45 @@ window.addEventListener('pagehide', noterEnPartant);
    plus tard, elle attend le prochain lancement (jamais de rechargement en pleine partie) */
 let partieLancee = false;
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', ()=>{ if (!partieLancee && navigator.serviceWorker.controller) location.reload(); });
+
+/* L'APPLI INSTALLÉE VA CHERCHER ELLE-MÊME LES IMAGES DANS LA BASE DE MASCOTTO
+   (planches posées dans 🧰 À finir et pas encore rangées dans les fichiers du jeu).
+   Au premier lancement en ligne, elles arrivent en quelques secondes ; ensuite elles sont dans
+   le téléphone et s'affichent tout de suite, même sans réseau. Une planche reposée est reprise. */
+const CONFIG_MASCOTTO = { apiKey:'AIzaSyDYZ24YFOuL9s2TmgAyiEwCf1PtZeeSgTc', authDomain:'mascotto-a2afc.firebaseapp.com', projectId:'mascotto-a2afc',
+  storageBucket:'mascotto-a2afc.firebasestorage.app', messagingSenderId:'467516847674', appId:'1:467516847674:web:f8ad795768ea6757d92703' };
+const CLE_REFS_MASCOTTO = 'explorateur-refs-mascotto';
+function chargerScript(src){ return new Promise((ok, ko)=>{ const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); }); }
+async function synchroMascotto(){
+  if (navigator.onLine === false) return 0;
+  const V = 'https://www.gstatic.com/firebasejs/10.14.1/';
+  await chargerScript(V + 'firebase-app-compat.js'); await chargerScript(V + 'firebase-firestore-compat.js'); await chargerScript(V + 'firebase-auth-compat.js');
+  if (!firebase.apps.length) firebase.initializeApp(CONFIG_MASCOTTO);
+  // le compte de Mascotto, déjà ouvert sur ce téléphone (même site), sert aussi ici
+  try { await new Promise(ok=>{ const fin = firebase.auth().onAuthStateChanged(()=>{ fin(); ok(); }); setTimeout(ok, 4000); }); } catch(e){}
+  const base = firebase.firestore().collection('scene_images');
+  const d = await base.doc('explorateur_robots').get(); if (!d.exists) return 0;
+  const tout = d.data() || {}; let connus = {}; try { connus = JSON.parse(localStorage.getItem(CLE_REFS_MASCOTTO) || '{}'); } catch(e){}
+  const cache = await caches.open(CACHE_MASCOTTO); let n = 0;
+  for (const [genre, liste, fichiers] of [['d', tout.decors || {}, FICHIERS_DECOR], ['p', tout.persos || {}, FICHIERS_PERSOS]]){
+    for (const [k, ref] of Object.entries(liste)){
+      if (fichiers[k] || !ref) continue;
+      if (connus[genre + ':' + k] === ref && await cache.match(cleGardee(genre, k))) continue;
+      try { const im = await base.doc(ref).get(); const src = im.exists && im.data().dataUrl; if (!src) continue;
+        if (genre === 'd') poserImageDecor(k, src); else poserPersoHD(k, src);
+        await garderImage(genre, k, src); connus[genre + ':' + k] = ref; n++;
+        try { localStorage.setItem(CLE_REFS_MASCOTTO, JSON.stringify(connus)); } catch(e){}
+      } catch(e){}
+    }
+  }
+  return n;
+}
+const chargerRobotsHDAvecMascotto = chargerRobotsHD;
+chargerRobotsHD = async function(){
+  await chargerRobotsHDAvecMascotto();
+  let seul = true; try { seul = window.parent === window; } catch(e){ seul = false; }
+  if (seul) synchroMascotto().catch(()=>{});
+};
 /* =====================================================================================
    LE DÉPLACEMENT AU TRACÉ (option du MENU) : on dessine le chemin du doigt, le héros le suit.
    Un simple toucher garde le comportement habituel (aller, parler, entrer).
