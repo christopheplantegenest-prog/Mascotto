@@ -393,6 +393,7 @@ function majJoueur(dt, maintenant){
     if (d && essayerPas(d)) joueur.t = Math.min(0.95, reste / joueur.duree);
     return;
   }
+  if (regardAVerifier && !occupe && !dialogue && !pile.length && mode === 'monde'){ regardAVerifier = false; if (dresseurQuiVoit()){ chemin = []; auBout = null; return; } }
   if (entree.menuAppui){ entree.menuAppui = false; chemin = []; auBout = null; ouvrirMenuPrincipal(); return; }
   if (chemin.length || auBout){ pasDuChemin(); return; }
   if (entree.aAppui){ entree.aAppui = false; interagir(); return; }
@@ -768,5 +769,7 @@ async function defiParRegard(p, distance){
   const d = p.dir, retour = OPPOSE[d];
   for (let i = 0; i < pas; i++){ if (!avancer(p, retour, false)) break; while (p.t < 1) await prochaineImage(); }
   p.dir = d;
+  regardAVerifier = true;   // un second dresseur te voit peut-être déjà, sans que tu aies bougé
 }
+let regardAVerifier = false;
 const poussieres = [];

@@ -51,3 +51,16 @@ const COTE_AURUM = (()=>{ const vu = new Set(['aurum']), file = ['aurum'];
     const a = (ZONES[zone] && ZONES[zone].pnj || []).find(p=> p.id === id); if (a){ const avant = a.visible; a.visible = ()=> !auSommet() && (!avant || avant()); }
   }
 })();
+// BUG (signalé par Christophe, confirmé par l'audit) : des dresseurs regardaient le mur, on pouvait les éviter sans combat.
+// Chacun se tourne vers le côté où il voit le plus loin. On revérifie aussi les regards en arrivant dans une zone.
+(function(){
+  const fixe = (z, x, y)=> x < 0 || y < 0 || x >= z.L || y >= z.H || 'TF~#oPWwVvRKkYy%|Q '.includes((z.plan[y] || '')[x] || ' ');
+  for (const z of Object.values(ZONES)){ if (!z.plan) continue;
+    for (const p of (z.pnj || [])){ if (!p.dresseur || !p.vue || p.sentinelle) continue;
+      const vise = (d)=>{ const [dx, dy] = DIRS[d]; let n = 0; for (let k = 1; k <= p.vue; k++){ if (fixe(z, p.x + dx * k, p.y + dy * k)) break; n++; } return n; };
+      if (vise(p.dir || 'bas') >= Math.min(2, p.vue)) continue;
+      const mieux = Object.keys(DIRS).sort((a, b)=> vise(b) - vise(a))[0];
+      if (vise(mieux) > vise(p.dir || 'bas')) p.dir = mieux; } }
+})();
+{ const changerZoneRegard = changerZone; changerZone = async function(s){ await changerZoneRegard(s); regardAVerifier = true; }; }
+ZONES.ville.pnj.find(p=> p.id === 'nina').dir = 'haut';   // elle regardait un lampadaire

@@ -369,6 +369,9 @@ function verifierZone(){
     const dz = ZONES[s.vers]; if (!dz){ probleme('carte', zone.id + ' : une sortie mène vers « ' + s.vers + ' », qui n\'existe pas'); continue; }
     if (s.ax != null && dz.plan){ const ch = (dz.plan[s.ay] || '')[s.ax]; if (ch === undefined || 'TF~#oPWwVvRKkYy%|Q '.includes(ch)) probleme('carte', zone.id + ' → ' + s.vers + ' : on arrive sur un obstacle (' + s.ax + ',' + s.ay + ' « ' + ch + ' »)'); }
   }
+  // un dresseur qui regarde le mur (on pourrait l'éviter sans combat)
+  for (const p of zone.pnjVivants){ const def = p.def; if (!def.dresseur || !def.vue || def.sentinelle) continue; const [dx, dy] = DIRS[def.dir || 'bas'];
+    if (bloqueSol(p.ox + dx, p.oy + dy) || (decorEn(p.ox + dx, p.oy + dy) && !/vapeur|laser/i.test(decorEn(p.ox + dx, p.oy + dy).d))) probleme('cohérence', zone.id + ' : le dresseur ' + def.id + ' regarde le mur'); }
   // les personnages qui n'ont pas d'image dessinée
   for (const p of zone.pnjVivants){ const c = p.def.coul; if (c && typeof PERSO_HD !== 'undefined' && !PERSO_HD[c + ':bas'] && !R.vus.has('img|' + c)){ R.vus.add('img|' + c); (R.sansImage = R.sansImage || []).push(c); } }
 }
