@@ -42,3 +42,7 @@ Chaque fois qu'il te reprend sur une règle : l'écrire dans `METHODE_CONCEPTION
 3. Tester sur le banc (`/home/claude/banc`, Playwright + fakefb) si possible.
 4. Pousser soi-même : `git push https://github.com/christopheplantegenest-prog/Mascotto.git HEAD:main`.
 5. Finir par « FICHIERS À MANIPULER SUR LE TÉLÉPHONE » (REMPLACER / AJOUTER / SUPPRIMER / NE PAS TOUCHER).
+
+## Mini-jeu Explorateur
+
+Ses sources et le robot-joueur sont dans `outils/` (voir `outils/LISEZMOI.txt`). Avant chaque livraison du mini-jeu : relancer le robot-joueur et l'audit, corriger ce qu'ils trouvent.
