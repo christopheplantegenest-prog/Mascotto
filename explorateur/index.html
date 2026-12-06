@@ -5129,7 +5129,7 @@ async function reprendreImagesGardees(){
 const chargerRobotsHDSeul = chargerRobotsHD;
 chargerRobotsHD = async function(){
   let P = null; try { P = window.parent !== window ? window.parent : null; } catch(e){}
-  if (!P){ await reprendreImagesGardees(); return; }
+  if (!P) return;   // les images gardées sont déjà posées pendant l'écran de chargement
   try {
     if (typeof P.explorateurImagesDecor === 'function'){ const dec = await P.explorateurImagesDecor();
       for (const [k, src] of Object.entries(dec || {})){ if (FICHIERS_DECOR[k] || !src) continue; poserImageDecor(k, src); garderImage('d', k, src); } }
@@ -5187,6 +5187,27 @@ chargerRobotsHD = async function(){
   let seul = true; try { seul = window.parent === window; } catch(e){ seul = false; }
   if (seul) synchroMascotto().catch(()=>{});
 };
+
+/* AU DÉMARRAGE : les images gardées dans le téléphone (planches posées dans Mascotto) sont chargées
+   PENDANT l'écran de chargement, comme celles des fichiers : on ne voit jamais un bonhomme dessiné
+   en attendant. (Avant, elles arrivaient après le début de la partie.) */
+function imageAttendue(url){ const im = new Image(); im.src = url; return im.decode().then(()=> im, ()=> null); }
+reprendreImagesGardees = async function(){
+  try {
+    if (!('caches' in window)) return;
+    const c = await caches.open(CACHE_MASCOTTO), taches = [];
+    for (const req of await c.keys()){
+      const m = req.url.match(/\/mascotto\/(d|p)\/([^/?#]+)$/); if (!m) continue;
+      const genre = m[1], k = decodeURIComponent(m[2]);
+      if (genre === 'd' ? FICHIERS_DECOR[k] : FICHIERS_PERSOS[k]){ c.delete(req); continue; }
+      taches.push(c.match(req).then(r=> r && r.blob()).then(b=> b && imageAttendue(URL.createObjectURL(b))).then(im=>{ if (!im) return;
+        if (genre === 'd'){ im.hd = true; DECOR_HD[k] = im; } else PERSO_HD[k] = im; }).catch(()=>{}));
+    }
+    await Promise.all(taches);
+  } catch(e){}
+};
+{ const chargerFichiersSeuls = chargerImagesFichiers;
+  chargerImagesFichiers = function(){ return Promise.all([chargerFichiersSeuls(), Promise.race([reprendreImagesGardees(), new Promise(r=> setTimeout(r, 8000))])]); }; }
 /* =====================================================================================
    LE DÉPLACEMENT AU TRACÉ (option du MENU) : on dessine le chemin du doigt, le héros le suit.
    Un simple toucher garde le comportement habituel (aller, parler, entrer).
