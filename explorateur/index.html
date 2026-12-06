@@ -1645,7 +1645,7 @@ async function entreeForet(){
   const sien = CONTRE[D.drapeaux.starter] || 'duelliste';
   const k = await kaelArrive(joueur.cx, joueur.cy - 5, 'bas', 3);
   joueur.dir = 'haut';
-  await duelKael(2, [['assecheur', 10], [sien, 11]],
+  await duelKael(2, [['assecheur', 8], [sien, 9]],
     ['Kael : Encore toi ? Ce vieux robot couvert de mousse ne veut même pas bouger pour moi.', 'Il paraît qu\'il faut trois types de robots… Moi, je préfère la force. En garde !'],
     ['Kael : Grr… Ok, ok. Tu progresses.', 'Ce gardien… si tu le réveilles, je veux le voir.'], ['Kael : Tu vois ? La force, rien d\'autre.'], 600);
   if (zone.id === 'foret'){ kaelPart(k); }
@@ -1731,7 +1731,7 @@ async function reveillerGardien(){
   await parle(['Les robots de ton équipe se mettent à briller : trois péchés différents…', 'Le vieux gardien tremble. La mousse tombe de ses épaules !']);
   const f = document.getElementById('flash'); for (let i = 0; i < 4; i++){ f.style.opacity = '0.9'; await attendre(90); f.style.opacity = '0'; await attendre(90); }
   await parle('SYLVATEK, le gardien du bois, se réveille !');
-  const g = nouveauRobot('geolier', 13);
+  const g = nouveauRobot('geolier', 11);
   await combattre([g], null, { intro:'Le Geôlier, gardien du bois, te barre la route !' });
   if (g.pv <= 0 || D.equipe.includes(g)){
     D.drapeaux.gardien = true; sauver();
@@ -4595,6 +4595,10 @@ retoucherPlan('festin', colonne(11, 9, 18), '.');
 retoucherPlan('route3', rangee(1, 13, 17), 'T');
 // le lampadaire qui gênait la nouvelle route de Mirage se range au coin de la boutique
 (ZONES.mirage.accessoires || []).forEach(a=>{ if (a[0] === 'lampadaire' && a[1] === 13 && a[2] === 6) a[1] = 12; });
+// un trajet tracé (toucher l'écran) ne passe jamais par une porte ou une sortie qu'on n'a pas visée :
+// sinon on ressortait d'une arène en voulant aller au fond de la salle
+const eviterAvantSorties = eviterEn;
+eviterEn = function(x, y){ return eviterAvantSorties(x, y) || !!sortieEn(x, y); };
 /* =====================================================================================
    LES PERSONNAGES QUI ARRIVENT ET QUI REPARTENT
    - Kael n'est qu'à UN endroit à la fois : là où l'histoire l'a mené. Plus de Kael resté
@@ -4695,6 +4699,25 @@ changerZone = async function(s){
 /* le Kael des scènes (bourg, forêt, ville, port) repart lui aussi à pied */
 kaelPart = function(k){ k.def.passant = true; k.def.visible = ()=> false; k.ox = k.cx; k.oy = k.cy;
   faireRepartir(k).then(()=>{ const i = zone.pnjVivants.indexOf(k); if (i >= 0) zone.pnjVivants.splice(i, 1); majPersonnages(); }); };
+/* =====================================================================================
+   COHÉRENCE (trouvé par le robot-joueur) : une personne n'est qu'à un endroit à la fois.
+   ===================================================================================== */
+// la Commandante Sable : à l'usine, puis à la Cime, puis à la Citadelle — jamais deux fois
+(function(){
+  const s1 = ZONES.usine.pnj.find(p=> p.id === 'sable'); s1.visible = ()=> !D.drapeaux.sable; s1.passant = true;
+  const s2 = ZONES.hautecime.pnj.find(p=> p.id === 'sable2'); if (s2) s2.passant = true;
+  const s3 = ZONES.citadelle2.pnj.find(p=> p.id === 'sable3'); s3.visible = ()=> !!D.drapeaux.sable2 && !D.drapeaux.sable3; s3.passant = true;
+})();
+// le capitaine Loïc voyage avec sa navette : il est au ponton d'où elle repart
+(function(){
+  const port = ZONES.port.pnj.find(p=> p.id === 'loic'), aurum = ZONES.aurum.pnj.find(p=> p.id === 'loicAurum');
+  port.visible = ()=> !D.drapeaux.navetteAurum; aurum.visible = ()=> !!D.drapeaux.navetteAurum;
+  const allerPort = port.parler, allerAurum = aurum.parler;
+  port.parler = async ()=>{ const z = zone.id; await allerPort(); if (zone.id !== z){ D.drapeaux.navetteAurum = true; sauver(); majPersonnages(); } };
+  aurum.parler = async ()=>{ const z = zone.id; await allerAurum(); if (zone.id !== z){ D.drapeaux.navetteAurum = false; sauver(); majPersonnages(); } };
+})();
+// parties déjà commencées : si on est à Aurum, la navette (et Loïc) y sont aussi
+if (typeof deduireLieuxVus === 'function'){ const avant = deduireLieuxVus; deduireLieuxVus = function(){ avant(); if (D.drapeaux.navetteAurum === undefined && D.zone === 'aurum') D.drapeaux.navetteAurum = true; }; }
 /* =====================================================================================
    L'AMBIANCE SUR LA CARTE (graphismes, lot 1)
    - la lumière suit l'heure du téléphone : matin doré, soir orangé (la nuit existait déjà),
