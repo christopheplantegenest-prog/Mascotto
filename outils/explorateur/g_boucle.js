@@ -158,6 +158,7 @@ function boucle(maintenant){
   ctx.setTransform(ECHELLE, 0, 0, ECHELLE, 0, 0); ctx.imageSmoothingEnabled = false;
   if (mode === 'monde'){ majPnj(dt, maintenant); dessinerMonde(maintenant); }
   else if (mode === 'cine') dessinerCine(maintenant);
+  else if (mode === 'espace'){ /* le vol se dessine sur son propre écran, par-dessus */ }
   else { majBarres(dt); dessinerCombat(maintenant); }
   if (transition){ const k = Math.max(0, Math.min(1, (maintenant - transition.debut) / transition.duree)), n = 10, h = HAUT / n;
     for (let i = 0; i < n; i++){ const w = LARG * Math.min(1, k * 1.6 - (i % 2) * 0.25); if (w <= 0) continue;   // des bandes de couleur, pas du noir

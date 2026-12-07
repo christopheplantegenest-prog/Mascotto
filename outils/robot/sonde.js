@@ -192,6 +192,8 @@ async function calme(maxMs){
   while (true){
     const ok = mode === 'monde' && !occupe && !dialogue && !pile.length && joueur.t >= 1;
     if (ok) return true;
+    // en vol (phase spatiale) : le robot-joueur ne pilote pas ; il revient se poser à Aurum
+    if (mode === 'espace' && typeof ESPACE !== 'undefined' && ESPACE.actif){ ESPACE._t.construireSysteme('colonie'); ESPACE._t.placer('planete'); await ESPACE._t.accoster(); continue; }
     const etat = cle(mode, occupe, !!dialogue, pile.length, dialogue ? dialogue.i : '', combat ? combat.ennemi && combat.ennemi.pv : '');
     if (etat !== dernier){ dernier = etat; R.dernierChangement = performance.now(); }
     if (performance.now() - (R.dernierChangement || t0) > (maxMs || 60000)){
