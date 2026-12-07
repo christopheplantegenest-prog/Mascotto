@@ -91,7 +91,7 @@ async function utiliserCapsulesTechniques(){
 }
 /* ---------- 3. Le combat : la meilleure attaque, une capsule quand c'est le moment, un soin s'il le faut ---------- */
 const OBJ_CAPTURE = ()=> Object.keys(D.sac).filter(k=> D.sac[k] > 0 && OBJETS[k] && (OBJETS[k].capture || k === 'capsule'));
-const OBJ_SOIN = ()=> Object.keys(D.sac).filter(k=> D.sac[k] > 0 && OBJETS[k] && OBJETS[k].pv);
+const OBJ_SOIN = ()=> Object.keys(D.sac).filter(k=> D.sac[k] > 0 && OBJETS[k] && OBJETS[k].soin);
 let tours = 0;
 choisirAction = async function(){
   await attendreImage(); verifierEcran('combat'); tours++;

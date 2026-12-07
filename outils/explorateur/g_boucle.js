@@ -96,7 +96,7 @@ function dessinerMonde(temps){
     ctx.fillStyle = '#d83030'; ctx.fillRect(bx + 4, by + 2, 2, 5); ctx.fillRect(bx + 4, by + 8, 2, 2); }
   // grotte : seule la lumière autour de toi
   if (zone.obscur){ const pj2 = positionPixel(joueur), cx = pj2.x + 8 - camX, cy = pj2.y + 8 - camY;
-    const g = ctx.createRadialGradient(cx, cy, T * 1.6, cx, cy, T * 4.2); g.addColorStop(0, 'rgba(8,6,14,0)'); g.addColorStop(1, 'rgba(8,6,14,0.93)');
+    const [l1, l2] = typeof lumiereGrotte === 'function' ? lumiereGrotte() : [1.6, 4.2], g = ctx.createRadialGradient(cx, cy, T * l1, cx, cy, T * l2); g.addColorStop(0, 'rgba(8,6,14,0)'); g.addColorStop(1, 'rgba(8,6,14,0.93)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, LARG, HAUT); }
   /* la nuit (20 h – 6 h, heure du téléphone) : le dehors s'assombrit, les lampadaires éclairent */
   if (zone.exterieur && estNuit()){
