@@ -44,21 +44,24 @@ async def main():
         r = await E("[zone.id, joueur.cx, joueur.cy, mode, ESPACE.actif, occupe]"); print('station :', r); ok &= r[0]=='stationHalo'
         await pg.screenshot(path='/tmp/s4.png')
         # guichet de la guilde (comptoir), prendre un contrat
-        await E("void zone.meubles[0].action()"); await pg.wait_for_timeout(300); await pg.screenshot(path='/tmp/s5.png')
+        await E("entrerZone('stationHaloGuilde', 8, 10, 'haut')"); await pg.wait_for_timeout(300)
+        await E("void zone.meubles.find(m=>m.d==='comptoir').action()"); await pg.wait_for_timeout(300); await pg.screenshot(path='/tmp/s5.png')
         await pg.click('#espacePanneau [data-prendre="0"]'); await pg.click('#espacePanneau [data-fin]')
         print('contrats :', await E("ESPACE.E().missions.map(m=>m.type+':'+m.sys).join(' ')"))
         # comptoir du minerai : vendre
-        av = await E("D.argent"); await E("void zone.meubles[2].action()"); await pg.wait_for_timeout(300)
+        await E("entrerZone('stationHaloMarche', 11, 12, 'haut')"); await pg.wait_for_timeout(300)
+        av = await E("D.argent"); await E("void zone.meubles[0].action()"); await pg.wait_for_timeout(300)
         if await E("ESPACE.E().soute.or>0"): await pg.click('#espacePanneau [data-vendre="or"]')
         await pg.click('#espacePanneau [data-fin]'); print('vente :', av, '→', await E("D.argent"))
         # infirmerie et boutique
         await E("void zone.meubles.find(m=>m.d==='comptoirSoin').action()"); await clics(pg, 10); print('soin :', await E("D.soin && D.soin.zone"))
-        await E("void zone.meubles.find(m=>m.d==='comptoir'&&m.x===15&&m.y===10).action()"); await pg.wait_for_timeout(300)
+        await E("void zone.meubles[1].action()"); await pg.wait_for_timeout(300)
         print('boutique :', await choisir(pg, 'Capsule'), await E("pile.length? pile[pile.length-1].items.length : 0"))
         for i in range(4):
             await E("pile.length && pile[pile.length-1].annuler && pile[pile.length-1].annuler()"); await clics(pg, 3)
         # le chasseur de primes est un dresseur
-        print('Dax :', await E("JSON.stringify(zone.pnj.find(p=>p.id==='chasseurHalo').dresseur.robots)"))
+        print('Dax :', await E("JSON.stringify(ZONES.stationHaloGuilde.pnj.find(p=>p.id==='chasseurHalo').dresseur.robots)"))
+        await E("dialogue=null; bulle.style.display='none'; occupe=0; pile.length=0; entrerZone('stationHalo', 10, 12, 'haut')"); await pg.wait_for_timeout(300)
         # repartir par la porte
         await E("dialogue=null; bulle.style.display='none'; occupe=0; pile.length=0")
         await E("void zone.meubles.find(m=>m.d==='porteVerre').action()"); await pg.wait_for_timeout(300); print('  porte :', await choisir(pg, 'Décoller')); await pg.wait_for_timeout(700)

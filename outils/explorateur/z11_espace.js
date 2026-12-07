@@ -22,8 +22,9 @@ const SYSTEMES = [
   { id:'colonie', nom:'La Colonie', x:560, y:650, soleil:'#ffe6a0', planete:['#9fe08a', '#2f6a5a'], danger:1, min:{ fer:.7, cristal:.3 }, station:null,
     pose:{ zone:'aurum', x:14, y:16, dir:'bas' }, planeteNom:'La Colonie' },
   { id:'halo',   nom:'Halo',   x:500, y:520, soleil:'#ffcf6a', planete:['#7fd6c8', '#2f7d9a'], danger:1, min:{ fer:.6, cristal:.4 }, station:'Halo-7', achat:{ fer:110, cristal:160, or:300 },
-    amarre:{ zone:'stationHalo', x:9, y:12, dir:'haut' }, pose:{ zone:'haloIV', x:5, y:18, dir:'haut' }, planeteNom:'Halo IV' },
-  { id:'braise', nom:'Braise', x:670, y:420, soleil:'#ff7a3a', planete:['#ffb07a', '#8a3a22'], danger:2, min:{ fer:.55, or:.45 }, station:'Forge-Braise',  achat:{ fer:70,  cristal:270, or:250 } },
+    amarre:{ zone:'stationHalo', x:10, y:12, dir:'haut' }, pose:{ zone:'haloIV', x:6, y:26, dir:'haut' }, planeteNom:'Halo IV' },
+  { id:'braise', nom:'Braise', x:670, y:420, soleil:'#ff7a3a', planete:['#ffb07a', '#8a3a22'], danger:2, min:{ fer:.55, or:.45 }, station:'Forge-Braise',  achat:{ fer:70,  cristal:270, or:250 },
+    amarre:{ zone:'forgeQuai', x:10, y:12, dir:'haut' }, pose:{ zone:'braiseIII', x:5, y:27, dir:'haut' }, planeteNom:'Braise III' },
   { id:'givre',  nom:'Givre',  x:330, y:400, soleil:'#bfe6ff', planete:['#e8f6ff', '#5a86b0'], danger:1, min:{ cristal:.8, fer:.2 },  station:'Givre-Nord',    achat:{ fer:180, cristal:90,  or:380 } },
   { id:'kessra', nom:'Kessra', x:740, y:700, soleil:'#ffe08a', planete:['#c8e07a', '#4a6a2a'], danger:2, min:{ fer:.5, cristal:.5 },  station:'Marché Kessra', achat:{ fer:150, cristal:210, or:320 } },
   { id:'voile',  nom:'Voile',  x:470, y:250, soleil:'#d58aff', planete:['#e0b0ff', '#5a2a8a'], danger:2, min:{ cristal:.5, or:.5 },   station:'Observatoire',  achat:{ fer:200, cristal:140, or:270 } },
@@ -468,88 +469,6 @@ ZONES.aurum.pnj.push({ id:'pilote', x:15, y:17, coul:'aviatrice', dir:'gauche', 
   k.parler = ()=> D.drapeaux.fin && !D.drapeaux.vaisseau
     ? ['Kael : C\'est fini. Bizarre, hein ? J\'ai l\'impression qu\'on vient juste de commencer.', 'Kael : Au fait, la pilote du Consortium te cherche. Elle attend au ponton des navettes, à Aurum.']
     : (typeof avant === 'function' ? avant() : avant); }
-
-/* ---------- Halo-7 : la station, à pied ---------- */
-async function soignerStation(){
-  await parle('Infirmière : Bienvenue à l\'infirmerie de Halo-7. Je m\'occupe de tes robots.');
-  const f = document.getElementById('flash'); for (let i = 0; i < 3; i++){ f.style.opacity = '0.8'; await attendre(110); f.style.opacity = '0'; await attendre(110); }
-  soignerEquipe(); D.soin = { zone:'stationHalo', x:3, y:11 }; sauver(); sfx('soin');
-  await parle('Voilà, ils sont en pleine forme. Bon voyage, pilote.');
-}
-ZONES.stationHalo = {
-  nom:'Station Halo-7', bord:' ', musique:'ville', fond:'tour',
-  plan:[ 'K'.repeat(20), 'k'.repeat(20), ...Array(11).fill(':'.repeat(20)), ':'.repeat(9) + 'xx' + ':'.repeat(9) ],
-  sorties:[],
-  meubles:[
-    { d:'comptoir', x:2, y:4, l:3, h:1, action: ()=> ESPACE.panneauStation('halo', ['guilde'], true) },
-    { d:'holo', x:0, y:2, l:1, h:1, anime:true, lire:['Tableau de la guilde : « Recherchés, morts ou vifs. Surtout morts. »'] },
-    { d:'comptoir', x:15, y:4, l:3, h:1, action: ()=> ESPACE.panneauStation('halo', ['commerce'], true) },
-    { d:'machine', x:19, y:2, l:1, h:2, anime:true },
-    { d:'comptoir', x:15, y:10, l:3, h:1, action: ()=> ouvrirBoutique(['supercapsule', 'hypercapsule', 'superhuile', 'totalsoin', 'ether', 'rappel', 'restes'].filter(k=> OBJETS[k])) },
-    { d:'comptoirSoin', x:2, y:10, l:3, h:1, action: soignerStation },
-    { d:'table', x:8, y:5, l:1, h:1, lire:['Une table de bar. Quelqu\'un y a gravé : « Abysse = or. Et la mort. »'] },
-    { d:'table', x:11, y:5, l:1, h:1 },
-    { d:'plante', x:7, y:12, l:1, h:1 }, { d:'plante', x:12, y:12, l:1, h:1 },
-    { d:'tele', x:9, y:2, l:2, h:1, anime:true, lire:['« Prochain départ : Givre, Braise, Voile. Vérifiez votre carburant avant le saut. »'] },
-    { d:'porteVerre', x:9, y:13, l:2, h:1, action: async ()=>{ if (await question('Retourner à la Libellule ?', ['Décoller', 'Rester']) === 0) await ESPACE.decoller('halo', 'station'); } },
-  ],
-  pnj:[
-    { id:'guildeHalo', x:3, y:3, coul:'hector', dir:'bas', parler:['Approche du comptoir : la guilde a toujours des contrats.'] },
-    { id:'minerai', x:16, y:3, coul:'marchand', dir:'bas', parler:['Je rachète le minerai. Fer, cristal, or : chaque station a ses prix.'] },
-    { id:'vendeuseHalo', x:16, y:9, coul:'leo', dir:'bas', parler:['Capsules et soins, au prix de la station.'] },
-    { id:'infirmiereHalo', x:3, y:9, coul:'iris', dir:'bas', parler:['Approche du comptoir, je soigne tes robots.'] },
-    { id:'barHalo1', x:8, y:4, coul:'rando', dir:'bas', bouge:[1, 1], parler:['Tu viens de la Colonie ? Vous êtes restés coupés du reste pendant cent ans.', 'Ici, on vous croyait morts de froid. Content de s\'être trompé.'] },
-    { id:'barHalo2', x:12, y:6, coul:'nageur', dir:'gauche', parler:['Ombre, c\'est le repaire des pirates. Ils ont même une station, et ils y vendent.', 'Mais l\'or y paie mal : ils en ont déjà trop.'] },
-    { id:'barHalo3', x:10, y:7, coul:'gaston', dir:'haut', parler: ()=> D.drapeaux.haloRuines
-      ? ['Tu as vu les ruines de Halo IV ? Alors c\'est vrai… les colons se sont arrêtés là, avant ta planète.']
-      : ['Sur Halo IV, en bas, il y a des ruines plus vieilles que la station.', 'Personne ne sait qui les a construites. Les robots qui vivent là-bas sont… différents.'] },
-    { id:'chasseurHalo', x:13, y:9, coul:'pyro', dir:'gauche', dresseur:{ nom:'Chasseur de primes Dax', drapeau:'dax',
-        avant:['Dax : Un nouveau ? La guilde n\'aime pas les touristes.', 'Dax : Montre-moi tes robots. Si tu perds, tu me laisses tes contrats.'],
-        perdu:['Dax : … D\'accord. Tu n\'es pas un touriste.'], gain:{ argent:9000, totalsoin:2 },
-        apres:['Dax : Les primes violettes sont les pires : des chefs pirates, plus coriaces. Vise-les de loin.'],
-        robots:[['capitaine', 54], ['detrousseur', 54], ['artilleur', 55], ['sentence', 56]] } },
-  ],
-};
-
-/* ---------- Halo IV : la planète, ses ruines, ses robots ---------- */
-const PLAN_HALO4 = (()=>{ const L = 30, p = ['R'.repeat(L)];
-  for (let y = 1; y < 21; y++){ let l = 'R' + 'n'.repeat(L - 2) + 'R'; p.push(l); }
-  p.push('R'.repeat(L));
-  const pose = (x, y, c)=>{ p[y] = p[y].slice(0, x) + c + p[y].slice(x + 1); };
-  // des prairies de givre (où vivent les robots) et des plaques de glace
-  for (let y = 2; y <= 7; y++) for (let x = 3; x <= 10; x++) pose(x, y, '¨');
-  for (let y = 12; y <= 18; y++) for (let x = 20; x <= 27; x++) pose(x, y, '¨');
-  for (let y = 9; y <= 12; y++) for (let x = 3; x <= 7; x++) pose(x, y, '*');
-  for (let y = 3; y <= 6; y++) for (let x = 22; x <= 26; x++) pose(x, y, '*');
-  // les ruines : une enceinte de piliers, ouverte au sud
-  for (let x = 12; x <= 18; x++){ pose(x, 8, '|'); }
-  for (let y = 9; y <= 13; y++){ pose(12, y, '|'); pose(18, y, '|'); }
-  pose(13, 13, '|'); pose(17, 13, '|');
-  for (let y = 9; y <= 12; y++) for (let x = 13; x <= 17; x++) pose(x, y, ':');
-  // des rochers
-  [[2, 15], [9, 19], [27, 9], [16, 3], [6, 14]].forEach(([x, y])=> pose(x, y, 'o'));
-  return p; })();
-ZONES.haloIV = {
-  nom:'Halo IV', bord:'R', exterieur:true, musique:'route', fond:'neige',
-  plan: PLAN_HALO4, sorties:[],
-  accessoires:[ ['rocher', 25, 19], ['rocher', 2, 3], ['sapin', 27, 2], ['sapin', 26, 11] ],
-  meubles:[
-    { d:'epave', x:3, y:17, l:3, h:1, action: async ()=>{ if (await question('Remonter dans la Libellule ?', ['Décoller', 'Rester']) === 0) await ESPACE.decoller('halo', 'planete'); } },
-    { d:'statue', x:15, y:9, l:1, h:1, lire: ()=>{ D.drapeaux.haloRuines = true; sauver();
-        return ['Une stèle couverte de givre. On y devine une carte : neuf soleils, et une flèche vers le plus petit.',
-          'En dessous, gravé dans la langue des colons : « Halo IV n\'a pas voulu de nous. Nous repartons vers le froid. Que nos enfants nous pardonnent. »',
-          'Ta colonie. Ils se sont arrêtés ici, avant elle.']; } },
-    { d:'machine', x:13, y:9, l:1, h:2, anime:true, lire:['Une machine des colons. Elle ronronne encore, après cent ans.'] },
-    { d:'cuve', x:17, y:9, l:1, h:2, lire:['Une cuve vide. Sur la vitre, l\'empreinte d\'une petite main de robot.'] },
-  ],
-  objets:[ { id:'h4-a', x:14, y:11, quoi:'totalsoin', n:3 }, { id:'h4-b', x:26, y:5, quoi:'rappel', n:2 }, { id:'h4-c', x:4, y:10, quoi:'ether', n:3 } ],
-  rencontres:{ taux:0.12, liste:[['detrousseur', 50, 54, 22], ['capitaine', 50, 54, 18], ['amante', 50, 54, 18], ['affame', 50, 54, 18], ['sentence', 52, 55, 14], ['envouteuse', 52, 55, 10]] },
-  pnj:[
-    { id:'xeno', x:20, y:10, coul:'rando', dir:'gauche', bouge:[2, 1], parler: ()=> D.drapeaux.haloRuines
-        ? ['Xénologue : Tu as lu la stèle ? Neuf soleils… Ta colonie n\'était pas le but du voyage, seulement le dernier arrêt.', 'Xénologue : Les autres systèmes doivent garder d\'autres traces.']
-        : ['Xénologue : J\'étudie les robots d\'ici. Aucun n\'existe ailleurs.', 'Xénologue : Et les ruines, au centre… va voir la stèle.'] },
-  ],
-};
 
 /* ---------- reprendre un vol interrompu (rechargement en plein vol) ---------- */
 { const avantVol = deduireLieuxVus;
