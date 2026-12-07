@@ -13,34 +13,41 @@
   .btn{position:fixed;border-radius:50%;border:3px solid #fff;color:#fff;font-weight:800;
     display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;
     letter-spacing:.5px;box-shadow:0 4px 14px rgba(0,0,0,.6)}
-  #laser{right:22px;bottom:34px;width:92px;height:92px;background:rgba(220,40,70,.85)}
+  #laser{right:22px;bottom:34px;width:84px;height:84px;background:rgba(220,40,70,.85)}
   #laser.actif{background:#ff3d6a;transform:scale(.94)}
-  #amarrer{right:128px;bottom:44px;width:76px;height:76px;background:rgba(30,150,240,.9);display:none;font-size:12px}
-  #dock{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;
-    background:linear-gradient(180deg,rgba(5,7,15,0) 30%,rgba(5,7,15,.85));padding-bottom:28px}
-  .bulle{background:#fff;color:#111;border-radius:18px;padding:16px 18px;width:min(86vw,360px);
-    box-shadow:0 8px 30px rgba(0,0,0,.6)}
-  .bulle h2{margin:0 0 10px;font-size:18px}
-  .bulle .ligne{display:flex;gap:10px;margin-top:10px}
-  .bulle button{flex:1;border:0;border-radius:12px;padding:13px 6px;font-size:15px;font-weight:700;color:#fff}
-  .b1{background:#0c8a5a}.b2{background:#d77a12}.b3{background:#334}
+  #amarrer{right:120px;bottom:40px;width:76px;height:76px;background:rgba(30,150,240,.95);display:none;font-size:12px}
+  #carte{position:fixed;right:14px;top:142px;padding:9px 14px;border-radius:12px;border:2px solid #fff;
+    background:rgba(5,10,20,.85);color:#fff;font-weight:800;font-size:13px;letter-spacing:.5px}
+  .voile{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;
+    background:linear-gradient(180deg,rgba(5,7,15,0) 25%,rgba(5,7,15,.88));padding-bottom:24px}
+  .bulle{background:#fff;color:#111;border-radius:18px;padding:14px 16px;width:min(90vw,380px);
+    box-shadow:0 8px 30px rgba(0,0,0,.6);max-height:70vh;overflow:auto}
+  .bulle h2{margin:0 0 8px;font-size:18px}
+  .bulle .sous{color:#555;font-size:13px;margin:-4px 0 8px}
+  .onglets{display:flex;gap:6px;margin-bottom:10px}
+  .onglets button{flex:1;border:0;border-radius:10px;padding:9px;font-weight:800;font-size:14px;background:#e4e8ef;color:#333}
+  .onglets button.on{background:#123;color:#fff}
+  .rang{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #eee;font-size:15px}
+  .rang .nom{flex:1}
+  .rang small{display:block;color:#666;font-size:12px}
+  .pastille{width:12px;height:12px;border-radius:3px;transform:rotate(45deg);flex:none}
+  .bulle button.a{border:0;border-radius:10px;padding:9px 12px;font-size:14px;font-weight:800;color:#fff;background:#0c8a5a}
+  .bulle button.a.o{background:#d77a12}.bulle button.a.g{background:#334}.bulle button.a.r{background:#c0283f}
   .bulle button:disabled{opacity:.35}
-  #info{position:fixed;left:50%;top:18%;transform:translateX(-50%);background:#fff;color:#111;
+  .ligne{display:flex;gap:10px;margin-top:10px}.ligne button{flex:1;padding:12px 6px !important;font-size:15px !important}
+  #info{position:fixed;left:50%;top:20%;transform:translateX(-50%);background:#fff;color:#111;
     padding:10px 16px;border-radius:16px;font-size:15px;font-weight:600;max-width:80vw;text-align:center;
     box-shadow:0 6px 20px rgba(0,0,0,.5);transition:opacity .5s;pointer-events:none}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="laser" class="btn">LASER</div>
+<div id="laser" class="btn">VISER</div>
 <div id="amarrer" class="btn">AMARRER</div>
-<div id="dock"><div class="bulle">
-  <h2>Station Halo-7</h2>
-  <div id="dockTxt"></div>
-  <div class="ligne"><button class="b1" id="vendre">Vendre</button><button class="b2" id="plein">Plein</button></div>
-  <div class="ligne"><button class="b3" id="partir">Repartir</button></div>
-</div></div>
-<div id="info">Glisse le doigt à gauche pour piloter.<br>Maintiens LASER pour miner.</div>
+<button id="carte">CARTE</button>
+<div id="dock" class="voile"><div class="bulle" id="dockBulle"></div></div>
+<div id="saut" class="voile"><div class="bulle" id="sautBulle"></div></div>
+<div id="info">Glisse le doigt pour piloter.<br>Touche un astéroïde ou un pirate pour tirer.</div>
 <script>
 "use strict";
 const cv = document.getElementById('c'), cx = cv.getContext('2d');
@@ -49,177 +56,303 @@ function taille(){ DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWid
   cv.width = W*DPR; cv.height = H*DPR; cx.setTransform(DPR,0,0,DPR,0,0); }
 addEventListener('resize', taille); taille();
 
-const MONDE = 5200;              // le système fait MONDE × MONDE
+const MONDE = 5200;
 const rnd = (a,b)=>a+Math.random()*(b-a);
 const dist = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const ZOOM = ()=> Math.min(1, Math.max(.62, Math.min(W,H)/620));
+const pick = a=>a[Math.floor(Math.random()*a.length)];
 
-/* ---------- le système ---------- */
-const soleil = {x:600, y:700, r:180};
-const planete = {x:3900, y:3700, r:340, ang:0};
-const station = {x:2500, y:2400, r:120, ang:0};
-const joueur = {x:2500, y:2700, vx:0, vy:0, a:-Math.PI/2, carb:100, boucl:100, soute:0, credits:120};
+/* =================== LA GALAXIE =================== */
+const MINERAIS = {
+  fer:     {nom:'Fer',     coul:'#d9a46a', roc:['#9a8470','#3a2e26']},
+  cristal: {nom:'Cristal', coul:'#5ff3ff', roc:['#8d8aa0','#2b2a3a']},
+  or:      {nom:'Or',      coul:'#ffd24a', roc:['#a89a6a','#3a3220']},
+};
+// x,y sur la carte (0..1000) ; achat = prix payé par la station pour chaque minerai
+const SYSTEMES = [
+  {id:'halo',   nom:'Halo',   x:500,y:540, soleil:'#ffcf6a', planete:['#7fd6c8','#2f7d9a'], danger:1, min:{fer:.6,cristal:.4},        station:'Halo-7',        achat:{fer:10,cristal:14,or:26}},
+  {id:'braise', nom:'Braise', x:670,y:430, soleil:'#ff7a3a', planete:['#ffb07a','#8a3a22'], danger:2, min:{fer:.55,or:.45},           station:'Forge-Braise',  achat:{fer:6, cristal:24,or:22}},
+  {id:'givre',  nom:'Givre',  x:330,y:400, soleil:'#bfe6ff', planete:['#e8f6ff','#5a86b0'], danger:1, min:{cristal:.8,fer:.2},        station:'Givre-Nord',    achat:{fer:16,cristal:8, or:34}},
+  {id:'kessra', nom:'Kessra', x:720,y:690, soleil:'#ffe08a', planete:['#c8e07a','#4a6a2a'], danger:2, min:{fer:.5,cristal:.5},        station:'Marché Kessra', achat:{fer:13,cristal:19,or:28}},
+  {id:'voile',  nom:'Voile',  x:470,y:240, soleil:'#d58aff', planete:['#e0b0ff','#5a2a8a'], danger:2, min:{cristal:.5,or:.5},         station:'Observatoire',  achat:{fer:18,cristal:12,or:24}},
+  {id:'nadir',  nom:'Nadir',  x:290,y:760, soleil:'#ffd0a0', planete:['#d8c8a8','#6a5a3a'], danger:1, min:{fer:.7,or:.3},            station:'Nadir-Port',    achat:{fer:9, cristal:20,or:31}},
+  {id:'ombre',  nom:'Ombre',  x:130,y:560, soleil:'#ff4a6a', planete:['#6a4a5a','#1a0a14'], danger:3, min:{or:.6,cristal:.4},         station:'Repaire',       achat:{fer:20,cristal:22,or:18}},
+  {id:'abysse', nom:'Abysse', x:860,y:280, soleil:'#7affd8', planete:['#4affc8','#0a3a3a'], danger:3, min:{or:.7,cristal:.3},         station:null},
+];
+const SYS = id=> SYSTEMES.find(s=>s.id===id);
+const PORTEE_SAUT = 270;
+const coutSaut = (a,b)=> Math.ceil(Math.hypot(a.x-b.x,a.y-b.y)/9);
+const PIRATES_NOMMES = ['Vask le Borgne','Mira Dent-Noire','Le Collecteur','Orlo Sans-Feu','Képi Rouge','La Veuve'];
+
+/* =================== L'ÉTAT DU JOUEUR =================== */
+const joueur = {x:2500, y:2700, vx:0, vy:0, a:-Math.PI/2, carb:100, boucl:100, credits:120,
+  soute:{fer:0,cristal:0,or:0}, sys:'halo', vus:new Set(['halo']), missions:[]};
 const SOUTE_MAX = 30;
+const charge = ()=> joueur.soute.fer + joueur.soute.cristal + joueur.soute.or;
+let offres = {};   // missions proposées par station
 
+/* =================== LE SYSTÈME COURANT =================== */
+let soleil, planete, station, rocs, cristaux, tirs, parts, pirates;
 function formeRoc(r){ const n = 9+Math.floor(Math.random()*5), p=[];
   for(let i=0;i<n;i++){ const t=i/n*Math.PI*2; p.push([Math.cos(t)*r*rnd(.72,1.08), Math.sin(t)*r*rnd(.72,1.08)]); } return p; }
-const rocs = [];
-function nouveauRoc(x,y,r,riche){ rocs.push({x,y,r,vx:rnd(-8,8),vy:rnd(-8,8),rot:rnd(0,6),vr:rnd(-.3,.3),
-  pv:r*1.4,forme:formeRoc(r),riche:riche ?? Math.random()<.35}); }
-// deux ceintures d'astéroïdes
-for(let i=0;i<46;i++){ const t=rnd(0,Math.PI*2), d=rnd(0,520); nouveauRoc(3500+Math.cos(t)*d*1.6, 1400+Math.sin(t)*d, rnd(22,62)); }
-for(let i=0;i<34;i++){ const t=rnd(0,Math.PI*2), d=rnd(0,420); nouveauRoc(1300+Math.cos(t)*d, 3700+Math.sin(t)*d*1.4, rnd(22,58)); }
+function tirerMinerai(s){ let t=Math.random(); for(const [k,v] of Object.entries(s.min)){ if((t-=v)<=0) return k; } return 'fer'; }
+function nouveauRoc(x,y,r,type){ rocs.push({x,y,r,vx:rnd(-8,8),vy:rnd(-8,8),rot:rnd(0,6),vr:rnd(-.3,.3),pv:r*1.4,forme:formeRoc(r),type}); }
+function nouveauPirate(nom){ const s=SYS(joueur.sys), d=s.danger, chef=!!nom;
+  const x=rnd(600,MONDE-600), y=rnd(600,MONDE-600);
+  return {x,y,vx:0,vy:0,a:0,pvMax:(chef?150:60)*(1+.3*(d-1)),pv:0,vivant:true,reapp:0,cad:0,patrX:x,patrY:y,t:rnd(0,9),nom:nom||null,degat:7+d*2+(chef?4:0)}; }
+function entrerSysteme(id){
+  const s = SYS(id); joueur.sys = id; joueur.vus.add(id);
+  soleil = {x:rnd(400,900), y:rnd(400,900), r:180, coul:s.soleil};
+  planete = {x:rnd(3300,4300), y:rnd(3300,4300), r:rnd(260,360), ang:0, c:s.planete};
+  station = s.station ? {x:2500, y:2400, r:120, ang:0, nom:s.station} : null;
+  rocs=[]; cristaux=[]; tirs=[]; parts=[]; pirates=[];
+  const ceintures = [[rnd(3000,4200),rnd(900,1700)],[rnd(900,1700),rnd(3000,4200)]].concat(s.danger>=3?[[rnd(3600,4400),rnd(2300,3000)]]:[]);
+  for(const [cx0,cy0] of ceintures){ const n = s.station?40:55; for(let i=0;i<n;i++){ const t=rnd(0,6.28), d=rnd(0,520);
+    nouveauRoc(cx0+Math.cos(t)*d*1.5, cy0+Math.sin(t)*d, rnd(22,62), tirerMinerai(s)); } }
+  for(let i=0;i<s.danger;i++){ const p=nouveauPirate(); p.pv=p.pvMax; pirates.push(p); }
+  // une prime acceptée pour ce système : la cible est là
+  for(const m of joueur.missions) if(m.type==='prime' && m.sys===id && !m.fait){ const p=nouveauPirate(m.cible); p.pv=p.pvMax; p.mission=m; pirates.push(p); }
+  joueur.x = station ? station.x : 2600; joueur.y = station ? station.y+station.r+90 : 2600; joueur.vx=joueur.vy=0;
+  cible = null;
+  // exploration réussie ?
+  for(const m of joueur.missions) if(m.type==='explo' && m.sys===id && !m.fait){ m.fait=true; joueur.credits+=m.prime; dire(`Système ${s.nom} cartographié : +${m.prime} cr`,3.5); }
+  majMissions();
+}
 
-const cristaux = [], tirs = [], parts = [];
-const pirate = {x:3700, y:1000, vx:0, vy:0, a:0, pv:60, vivant:true, reapp:0, cad:0, patrX:3600, patrY:1300, t:0};
+/* =================== LA GUILDE =================== */
+function voisins(id, sauts){ // systèmes à 1..sauts sauts
+  const vus=new Set([id]); let front=[id];
+  for(let k=0;k<sauts;k++){ const n=[]; for(const f of front) for(const s of SYSTEMES){ if(!vus.has(s.id) && Math.hypot(s.x-SYS(f).x,s.y-SYS(f).y)<=PORTEE_SAUT){ vus.add(s.id); n.push(s.id);} } front=n; }
+  vus.delete(id); return [...vus]; }
+function genererOffres(id){
+  const l=[], v=voisins(id,2), avecStation=v.filter(x=>SYS(x).station);
+  const sp = pick(v); if(sp) l.push({type:'prime', sys:sp, cible:pick(PIRATES_NOMMES), prime:250+SYS(sp).danger*120});
+  const dst = pick(avecStation); if(dst){ const mi=pick(Object.keys(MINERAIS)), n=Math.floor(rnd(5,11));
+    l.push({type:'livraison', sys:dst, minerai:mi, n, prime:Math.round(n*SYS(dst).achat[mi]*1.7)}); }
+  const inconnu = v.filter(x=>!joueur.vus.has(x)); const ex = pick(inconnu.length?inconnu:v);
+  if(ex) l.push({type:'explo', sys:ex, prime:joueur.vus.has(ex)?90:180});
+  offres[id]=l; }
+function texteMission(m){ const s=SYS(m.sys), nomS = joueur.vus.has(m.sys)?s.nom:'Système inconnu';
+  if(m.type==='prime') return [`Prime : ${m.cible}`, `Pirate recherché · ${nomS}`];
+  if(m.type==='livraison') return [`Livrer ${m.n} ${MINERAIS[m.minerai].nom}`, `À ${s.station} · ${nomS}`];
+  return ['Exploration', `Cartographier ${nomS}`]; }
+function majMissions(){ joueur.missions = joueur.missions.filter(m=>!m.fait || m.type==='livraison' && !m.paye); joueur.missions = joueur.missions.filter(m=>!m.paye); }
 
-/* ---------- étoiles et nébuleuses (préparées une fois) ---------- */
-const couches = [ {f:.15,n:140,t:[.6,1.2]}, {f:.35,n:110,t:[.9,1.7]}, {f:.6,n:60,t:[1.3,2.4]} ]
-  .map(c=>({f:c.f, e:Array.from({length:c.n},()=>({x:Math.random(),y:Math.random(),t:rnd(c.t[0],c.t[1]),l:rnd(.4,1)}))}));
-const neb = document.createElement('canvas'); neb.width = neb.height = 1024;
-(()=>{ const g = neb.getContext('2d');
-  [[300,350,420,'rgba(120,40,170,.32)'],[700,620,460,'rgba(20,90,170,.30)'],[520,860,300,'rgba(190,60,90,.18)'],[860,220,260,'rgba(30,160,150,.18)']]
-  .forEach(([x,y,r,c])=>{ const gr=g.createRadialGradient(x,y,0,x,y,r); gr.addColorStop(0,c); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,1024,1024); });
-})();
-
-/* ---------- commandes ---------- */
+/* =================== COMMANDES =================== */
 const manche = {actif:false, id:null, ox:0, oy:0, dx:0, dy:0};
-let laserAppuye = false;
-const btnLaser = document.getElementById('laser'), btnAmarrer = document.getElementById('amarrer');
-function surBouton(t){ return t.target === btnLaser || t.target === btnAmarrer || document.getElementById('dock').contains(t.target); }
-cv.addEventListener('touchstart', e=>{ for(const t of e.changedTouches){ if(!manche.actif && t.clientX < W*.62){
-  manche.actif=true; manche.id=t.identifier; manche.ox=t.clientX; manche.oy=t.clientY; manche.dx=manche.dy=0; } } e.preventDefault(); }, {passive:false});
+let laserAppuye = false, cible = null;
+const btnLaser = document.getElementById('laser'), btnAmarrer = document.getElementById('amarrer'), btnCarte = document.getElementById('carte');
+function versMonde(sx,sy){ const z=ZOOM(); return {x:(sx-W/2)/z+joueur.x, y:(sy-H/2)/z+joueur.y}; }
+function cibleSous(sx,sy){ const p=versMonde(sx,sy);
+  for(const q of pirates) if(q.vivant && dist(q,p)<48) return q;
+  let best=null, bd=1e9; for(const r of rocs){ const d=dist(r,p); if(d<r.r+22 && d<bd){ bd=d; best=r; } } return best; }
+let carteOuverte = false;
+function debutDoigt(id,x,y){
+  if(carteOuverte){ toucherCarte(x,y); return; }
+  const c = cibleSous(x,y);
+  if(c){ cible=c; return; }                            // toucher une cible : on la verrouille
+  if(!manche.actif){ manche.actif=true; manche.id=id; manche.ox=x; manche.oy=y; manche.dx=manche.dy=0; } }
+cv.addEventListener('touchstart', e=>{ for(const t of e.changedTouches) debutDoigt(t.identifier,t.clientX,t.clientY); e.preventDefault(); }, {passive:false});
 cv.addEventListener('touchmove', e=>{ for(const t of e.changedTouches){ if(t.identifier===manche.id){
   manche.dx=t.clientX-manche.ox; manche.dy=t.clientY-manche.oy; } } e.preventDefault(); }, {passive:false});
 const finManche = e=>{ const reste=[...e.touches].some(t=>t.identifier===manche.id); if(!reste && manche.id!=='m'){ manche.actif=false; manche.id=null; manche.dx=manche.dy=0; } };
 cv.addEventListener('touchend', finManche); cv.addEventListener('touchcancel', finManche);
-// souris (pour tester sur ordinateur)
-cv.addEventListener('mousedown', e=>{ manche.actif=true; manche.id='m'; manche.ox=e.clientX; manche.oy=e.clientY; manche.dx=manche.dy=0; });
+cv.addEventListener('mousedown', e=>{ if(carteOuverte){ toucherCarte(e.clientX,e.clientY); return; } const c=cibleSous(e.clientX,e.clientY); if(c){ cible=c; return; }
+  manche.actif=true; manche.id='m'; manche.ox=e.clientX; manche.oy=e.clientY; manche.dx=manche.dy=0; });
 addEventListener('mousemove', e=>{ if(manche.id==='m'){ manche.dx=e.clientX-manche.ox; manche.dy=e.clientY-manche.oy; } });
 addEventListener('mouseup', ()=>{ if(manche.id==='m'){ manche.actif=false; manche.id=null; manche.dx=manche.dy=0; } });
-const appuiLaser = v=>e=>{ laserAppuye=v; btnLaser.classList.toggle('actif',v); e.preventDefault(); };
+// LASER : vise tout seul la cible la plus proche
+const appuiLaser = v=>e=>{ laserAppuye=v; btnLaser.classList.toggle('actif',v); if(v) viserProche(); e.preventDefault(); };
 btnLaser.addEventListener('touchstart', appuiLaser(true), {passive:false});
 btnLaser.addEventListener('touchend', appuiLaser(false)); btnLaser.addEventListener('touchcancel', appuiLaser(false));
 btnLaser.addEventListener('mousedown', appuiLaser(true)); addEventListener('mouseup', ()=>{ laserAppuye=false; btnLaser.classList.remove('actif'); });
+function viserProche(){ let best=null, bd=PORTEE; for(const q of pirates) if(q.vivant && dist(q,joueur)<bd){ bd=dist(q,joueur); best=q; }
+  if(!best) for(const r of rocs){ const d=dist(r,joueur)-r.r; if(d<bd){ bd=d; best=r; } } if(best) cible=best; }
 const touches = {};
-addEventListener('keydown', e=>{ touches[e.key]=true; if(e.key===' ') laserAppuye=true; });
+addEventListener('keydown', e=>{ touches[e.key]=true; if(e.key===' '){ laserAppuye=true; viserProche(); } });
 addEventListener('keyup', e=>{ touches[e.key]=false; if(e.key===' ') laserAppuye=false; });
 
-/* ---------- messages en bulle ---------- */
-const info = document.getElementById('info'); let infoT = 7;
+/* =================== BULLES =================== */
+const info = document.getElementById('info'); let infoT = 6;
 function dire(txt, s=2.6){ info.innerHTML = txt; info.style.opacity = 1; infoT = s; }
 
-/* ---------- amarrage ---------- */
-let amarre = false;
-const dock = document.getElementById('dock');
-function majDock(){ const prixPlein = Math.ceil(100-joueur.carb);
-  document.getElementById('dockTxt').innerHTML =
-    `Minerai : <b>${joueur.soute}</b> → ${joueur.soute*12} cr<br>Plein : ${prixPlein} cr &nbsp;·&nbsp; Crédits : <b>${joueur.credits}</b>`;
-  document.getElementById('vendre').disabled = joueur.soute===0;
-  document.getElementById('plein').disabled = prixPlein===0 || joueur.credits < prixPlein; }
-btnAmarrer.addEventListener('click', ()=>{ amarre=true; joueur.vx=joueur.vy=0; joueur.boucl=100; dock.style.display='flex'; majDock(); });
-document.getElementById('vendre').onclick = ()=>{ joueur.credits += joueur.soute*12; joueur.soute=0; majDock(); };
-document.getElementById('plein').onclick = ()=>{ const p=Math.ceil(100-joueur.carb); if(joueur.credits>=p){ joueur.credits-=p; joueur.carb=100; } majDock(); };
-document.getElementById('partir').onclick = ()=>{ amarre=false; dock.style.display='none';
-  joueur.x = station.x; joueur.y = station.y+station.r+70; joueur.a = Math.PI/2; };
+/* =================== STATION : COMMERCE ET GUILDE =================== */
+let amarre = false, ongletDock = 'commerce';
+const dock = document.getElementById('dock'), dockBulle = document.getElementById('dockBulle');
+function ouvrirDock(){ amarre=true; joueur.vx=joueur.vy=0; joueur.boucl=100; cible=null; if(!offres[joueur.sys]) genererOffres(joueur.sys); dock.style.display='flex'; majDock(); }
+function majDock(){ const s=SYS(joueur.sys), j=joueur, prixPlein=Math.ceil(100-j.carb);
+  let h = `<h2>${s.station}</h2><div class="sous">Système ${s.nom} · <b>${j.credits} cr</b> · soute ${charge()}/${SOUTE_MAX}</div>
+    <div class="onglets"><button data-o="commerce" class="${ongletDock==='commerce'?'on':''}">Commerce</button><button data-o="guilde" class="${ongletDock==='guilde'?'on':''}">Guilde</button></div>`;
+  if(ongletDock==='commerce'){
+    for(const [k,m] of Object.entries(MINERAIS)){ const n=j.soute[k], p=s.achat[k], bon = p>=Math.max(...SYSTEMES.filter(x=>x.station).map(x=>x.achat[k]))*.85;
+      h += `<div class="rang"><span class="pastille" style="background:${m.coul}"></span><span class="nom">${m.nom} × ${n}<small>${p} cr l'unité${bon?' · bon prix ici':''}</small></span>
+        <button class="a" data-vendre="${k}" ${n?'':'disabled'}>Vendre</button></div>`; }
+    h += `<div class="ligne"><button class="a o" id="plein" ${prixPlein&&j.credits>=prixPlein?'':'disabled'}>Plein · ${prixPlein} cr</button></div>`;
+  } else {
+    const actives = j.missions;
+    if(actives.length){ h += `<div class="sous" style="margin-top:4px">En cours</div>`;
+      for(const m of actives){ const [t,st]=texteMission(m); const livrable = m.type==='livraison' && m.sys===j.sys && j.soute[m.minerai]>=m.n;
+        h += `<div class="rang"><span class="nom">${t}<small>${st}${m.type==='livraison'?` · tu en as ${j.soute[m.minerai]}`:''} · ${m.prime} cr</small></span>
+          ${livrable?`<button class="a" data-livrer="${actives.indexOf(m)}">Livrer</button>`:''}</div>`; } }
+    const of = offres[j.sys]||[];
+    h += `<div class="sous" style="margin-top:10px">Contrats ${actives.length>=3?'(3 en cours au maximum)':''}</div>`;
+    if(!of.length) h += `<div class="rang"><span class="nom"><small>Plus de contrats pour l'instant.</small></span></div>`;
+    of.forEach((m,i)=>{ const [t,st]=texteMission(m);
+      h += `<div class="rang"><span class="nom">${t}<small>${st} · ${m.prime} cr</small></span><button class="a o" data-accepter="${i}" ${actives.length>=3?'disabled':''}>Prendre</button></div>`; });
+  }
+  h += `<div class="ligne"><button class="a g" id="partir">Repartir</button></div>`;
+  dockBulle.innerHTML = h; }
+dockBulle.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return; const j=joueur, s=SYS(j.sys);
+  if(b.dataset.o){ ongletDock=b.dataset.o; }
+  else if(b.dataset.vendre){ const k=b.dataset.vendre; j.credits += j.soute[k]*s.achat[k]; j.soute[k]=0; }
+  else if(b.id==='plein'){ const p=Math.ceil(100-j.carb); if(j.credits>=p){ j.credits-=p; j.carb=100; } }
+  else if(b.dataset.accepter){ const m=offres[j.sys].splice(+b.dataset.accepter,1)[0]; j.missions.push(m);
+ }
+  else if(b.dataset.livrer){ const m=j.missions[+b.dataset.livrer]; j.soute[m.minerai]-=m.n; j.credits+=m.prime; m.fait=true; m.paye=true; majMissions(); }
+  else if(b.id==='partir'){ amarre=false; dock.style.display='none'; joueur.y = station.y+station.r+90; joueur.x=station.x; return; }
+  majDock(); });
+btnAmarrer.addEventListener('click', ouvrirDock);
 
-/* ---------- effets ---------- */
+/* =================== CARTE DE LA GALAXIE =================== */
+let choixCarte = null, saut = null;
+const sautVoile = document.getElementById('saut'), sautBulle = document.getElementById('sautBulle');
+btnCarte.addEventListener('click', ()=>{ if(amarre||saut) return; carteOuverte=!carteOuverte; choixCarte=null; sautVoile.style.display='none'; manche.actif=false; });
+function carteVersEcran(s){ const m=Math.min(W,H*0.72)*0.9, ox=(W-m)/2, oy=Math.max(70,(H*0.72-m)/2+60); return {x:ox+s.x/1000*m, y:oy+s.y/1000*m, m}; }
+function toucherCarte(x,y){ let best=null, bd=40; for(const s of SYSTEMES){ const p=carteVersEcran(s), d=Math.hypot(p.x-x,p.y-y); if(d<bd){ bd=d; best=s; } }
+  if(best && best.id!==joueur.sys){ choixCarte=best; ouvrirSaut(); } }
+function ouvrirSaut(){ const s=choixCarte, ici=SYS(joueur.sys), d=Math.hypot(s.x-ici.x,s.y-ici.y), c=coutSaut(s,ici), connu=joueur.vus.has(s.id);
+  const loin = d>PORTEE_SAUT, pasAssez = joueur.carb<c;
+  const ms = joueur.missions.filter(m=>m.sys===s.id && !m.fait).map(m=>texteMission(m)[0]);
+  sautBulle.innerHTML = `<h2>${connu?s.nom:'Système inconnu'}</h2>
+    <div class="sous">${connu?(s.station?`Station ${s.station}`:'Aucune station')+' · danger '+'▲'.repeat(s.danger):'Jamais visité'}${ms.length?'<br>Contrat : '+ms.join(', '):''}</div>
+    <div class="rang"><span class="nom">Carburant du saut<small>${loin?'Trop loin : passe par un système plus proche':pasAssez?'Pas assez de carburant':'Il te restera '+Math.floor(joueur.carb-c)}</small></span><b>${c}</b></div>
+    <div class="ligne"><button class="a g" id="sNon">Fermer</button><button class="a" id="sOui" ${loin||pasAssez?'disabled':''}>Sauter</button></div>`;
+  sautVoile.style.display='flex'; }
+sautBulle.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return;
+  if(b.id==='sNon'){ sautVoile.style.display='none'; choixCarte=null; }
+  if(b.id==='sOui'){ joueur.carb -= coutSaut(choixCarte, SYS(joueur.sys)); sautVoile.style.display='none'; carteOuverte=false;
+    saut = {t:0, vers:choixCarte.id}; choixCarte=null; } });
+function dessinerCarte(){ cx.fillStyle='rgba(3,5,12,.94)'; cx.fillRect(0,0,W,H);
+  const ici=SYS(joueur.sys), pi=carteVersEcran(ici), r=PORTEE_SAUT/1000*pi.m;
+  cx.fillStyle='rgba(80,180,255,.07)'; cx.strokeStyle='rgba(120,200,255,.5)'; cx.setLineDash([6,6]); cx.lineWidth=1.5;
+  cx.beginPath(); cx.arc(pi.x,pi.y,r,0,6.28); cx.fill(); cx.stroke(); cx.setLineDash([]);
+  // les routes connues
+  cx.strokeStyle='rgba(255,255,255,.12)'; cx.lineWidth=1;
+  for(const a of SYSTEMES) for(const b of SYSTEMES) if(a.id<b.id && Math.hypot(a.x-b.x,a.y-b.y)<=PORTEE_SAUT && (joueur.vus.has(a.id)||joueur.vus.has(b.id))){
+    const p=carteVersEcran(a), q=carteVersEcran(b); cx.beginPath(); cx.moveTo(p.x,p.y); cx.lineTo(q.x,q.y); cx.stroke(); }
+  for(const s of SYSTEMES){ const p=carteVersEcran(s), connu=joueur.vus.has(s.id);
+    const g=cx.createRadialGradient(p.x,p.y,0,p.x,p.y,22); g.addColorStop(0,connu?s.soleil:'rgba(180,180,200,.5)'); g.addColorStop(1,'rgba(0,0,0,0)');
+    cx.fillStyle=g; cx.beginPath(); cx.arc(p.x,p.y,22,0,6.28); cx.fill();
+    cx.fillStyle=connu?'#fff':'#8890a0'; cx.beginPath(); cx.arc(p.x,p.y,5,0,6.28); cx.fill();
+    cx.font='700 13px system-ui'; cx.textAlign='center'; cx.fillStyle=connu?'#fff':'#8890a0'; cx.fillText(connu?s.nom:'?', p.x, p.y+24);
+    const ms=joueur.missions.filter(m=>m.sys===s.id && !m.fait);
+    ms.forEach((m,i)=>{ cx.fillStyle = m.type==='prime'?'#ff3d5e':m.type==='livraison'?'#ffb21e':'#4fd3ff';
+      cx.beginPath(); cx.arc(p.x+12+i*9,p.y-12,4.5,0,6.28); cx.fill(); });
+    if(choixCarte===s){ cx.strokeStyle='#fff'; cx.lineWidth=2; cx.beginPath(); cx.arc(p.x,p.y,14,0,6.28); cx.stroke(); } }
+  // toi
+  const t=performance.now()/300; cx.strokeStyle='#7dff7d'; cx.lineWidth=2.5; cx.beginPath(); cx.arc(pi.x,pi.y,10+Math.sin(t)*2,0,6.28); cx.stroke();
+  cx.textAlign='center'; cx.fillStyle='#fff'; cx.font='800 18px system-ui'; cx.fillText('Galaxie', W/2, H-70);
+  cx.font='600 13px system-ui'; cx.fillStyle='#b8c4d8'; cx.fillText('Touche un système pour y sauter.', W/2, H-48); cx.textAlign='left';
+  hud(true); }
+
+/* =================== EFFETS =================== */
 function etincelles(x,y,n,coul,v=120,vie=.5){ for(let i=0;i<n;i++){ const t=rnd(0,6.28), s=rnd(.2,1)*v;
   parts.push({x,y,vx:Math.cos(t)*s,vy:Math.sin(t)*s,vie,v0:vie,coul,t:rnd(1.5,3)}); } }
 function explosion(x,y){ etincelles(x,y,40,'#ffb347',260,.9); etincelles(x,y,24,'#fff',160,.5); etincelles(x,y,20,'#ff4d4d',200,.8); }
 
-/* ---------- laser : premier objet sur la ligne ---------- */
-function cibleLaser(){ const ca=Math.cos(joueur.a), sa=Math.sin(joueur.a), PORTEE=380; let best=null, bd=PORTEE;
-  const tester=(o,r)=>{ const dx=o.x-joueur.x, dy=o.y-joueur.y, proj=dx*ca+dy*sa; if(proj<0||proj>PORTEE) return;
-    const lat=Math.abs(-dx*sa+dy*ca); if(lat<r && proj-r<bd){ bd=Math.max(0,proj-Math.sqrt(Math.max(0,r*r-lat*lat))); best=o; } };
-  rocs.forEach(r=>tester(r,r.r*.9)); if(pirate.vivant) tester(pirate,26);
-  return {o:best, d: best? bd : PORTEE}; }
+/* =================== LE LASER (sur la cible touchée) =================== */
+const PORTEE = 420;
 let laserFin = null;
+function cibleVivante(){ if(!cible) return false; if(cible.pvMax!==undefined) return cible.vivant; return rocs.includes(cible); }
 
-/* ---------- boucle ---------- */
+/* =================== BOUCLE =================== */
 let avant = performance.now();
 function maj(dt){
   if(infoT>0){ infoT-=dt; if(infoT<=0) info.style.opacity=0; }
-  station.ang += dt*.25; planete.ang += dt*.02;
-  if(amarre) return;
+  if(station) station.ang += dt*.25; planete.ang += dt*.02;
+  if(saut){ saut.t += dt; if(saut.t>1.3 && !saut.fait){ saut.fait=true; entrerSysteme(saut.vers); dire(SYS(saut.vers).nom + (SYS(saut.vers).station?'':' · aucune station ici'), 2.5); } if(saut.t>1.9) saut=null; return; }
+  if(amarre || carteOuverte) return;
   const j = joueur;
-  // manche : on vise une direction, le vaisseau tourne vers elle puis pousse
   let mx=manche.actif?manche.dx:0, my=manche.actif?manche.dy:0;
   if(touches.ArrowLeft||touches.q) mx=-60; if(touches.ArrowRight||touches.d) mx=60;
   if(touches.ArrowUp||touches.z) my=-60; if(touches.ArrowDown||touches.s) my=60;
   const m = Math.min(1, Math.hypot(mx,my)/60);
-  // pilotage façon jeu mobile : le vaisseau va là où pointe le doigt, à une vitesse qui dépend
-  // de la distance du doigt ; doigt levé = il freine et s'arrête en moins d'une demi-seconde
-  let pousse = 0;
-  const VMAX = j.carb > 0 ? 430 : 90;
-  let cvx = 0, cvy = 0;
-  if(m>.12){ const cible=Math.atan2(my,mx); pousse = m;
-    cvx = Math.cos(cible)*VMAX*m; cvy = Math.sin(cible)*VMAX*m;
-    let d=cible-j.a; d=Math.atan2(Math.sin(d),Math.cos(d)); j.a += Math.max(-9*dt, Math.min(9*dt, d)); }
-  const k = 1 - Math.exp(-(pousse>0 ? 7 : 9)*dt);          // vite vers la vitesse voulue, vite à l'arrêt
+  let pousse = 0; const VMAX = j.carb > 0 ? 430 : 90; let cvx = 0, cvy = 0;
+  if(m>.12){ const c=Math.atan2(my,mx); pousse = m; cvx = Math.cos(c)*VMAX*m; cvy = Math.sin(c)*VMAX*m;
+    let d=c-j.a; d=Math.atan2(Math.sin(d),Math.cos(d)); j.a += Math.max(-9*dt, Math.min(9*dt, d)); }
+  else if(cibleVivante()){ const c=Math.atan2(cible.y-j.y,cible.x-j.x); let d=c-j.a; d=Math.atan2(Math.sin(d),Math.cos(d)); j.a += Math.max(-6*dt, Math.min(6*dt, d)); }
+  const k = 1 - Math.exp(-(pousse>0 ? 7 : 9)*dt);
   j.vx += (cvx - j.vx)*k; j.vy += (cvy - j.vy)*k;
   if(Math.hypot(j.vx,j.vy) < 4){ j.vx = 0; j.vy = 0; }
-  if(pousse>0){ j.carb = Math.max(0, j.carb - 1.6*pousse*dt);
+  if(pousse>0){ j.carb = Math.max(0, j.carb - 0.9*pousse*dt);
     if(Math.random()<.9) parts.push({x:j.x-Math.cos(j.a)*26, y:j.y-Math.sin(j.a)*26,
       vx:-Math.cos(j.a+rnd(-.25,.25))*rnd(140,240)+j.vx, vy:-Math.sin(j.a+rnd(-.25,.25))*rnd(140,240)+j.vy,
       vie:.35, v0:.35, coul: Math.random()<.5?'#ffcf5a':'#ff7a2a', t:rnd(2,4)}); }
   const v = Math.hypot(j.vx,j.vy);
   j.x += j.vx*dt; j.y += j.vy*dt;
-  // bord du système : on revient doucement
   j.x=Math.max(60,Math.min(MONDE-60,j.x)); j.y=Math.max(60,Math.min(MONDE-60,j.y));
-  if(j.carb===0 && pousse>0 && infoT<=0) dire('Plus de carburant : retourne à la station.');
-  // collisions avec les rochers : on rebondit
+  if(j.carb===0 && pousse>0 && infoT<=0) dire(station?'Plus de carburant : retourne à la station.':'Plus de carburant. Ouvre la CARTE pour appeler un remorqueur.');
   for(const r of rocs){ const d=dist(j,r); if(d<r.r+16){ const nx=(j.x-r.x)/d, ny=(j.y-r.y)/d;
-    j.x=r.x+nx*(r.r+16); j.y=r.y+ny*(r.r+16); const vn=j.vx*nx+j.vy*ny; if(vn<0){ j.vx-=1.6*vn*nx; j.vy-=1.6*vn*ny;
-      if(-vn>140){ j.boucl=Math.max(0,j.boucl+vn/30); etincelles(j.x-nx*16,j.y-ny*16,10,'#9fe8ff',120,.4); } } } }
-  // laser
+    j.x=r.x+nx*(r.r+16); j.y=r.y+ny*(r.r+16); const vn=j.vx*nx+j.vy*ny; if(vn<0){ j.vx-=1.3*vn*nx; j.vy-=1.3*vn*ny; } } }
+  // laser : tire tout seul sur la cible verrouillée quand elle est à portée
   laserFin = null;
-  if(laserAppuye){ const c=cibleLaser(); laserFin=c;
-    if(c.o){ const ix=j.x+Math.cos(j.a)*c.d, iy=j.y+Math.sin(j.a)*c.d;
-      if(Math.random()<.6) etincelles(ix,iy,1,c.o===pirate?'#ff6b6b':(c.o.riche?'#5ff3ff':'#ffd27a'),150,.35);
-      if(c.o===pirate){ pirate.pv -= 32*dt; if(pirate.pv<=0) mortPirate(); }
-      else { c.o.pv -= 40*dt; if(c.o.pv<=0) casserRoc(c.o); } } }
-  // rochers
+  if(!cibleVivante()) cible = null;
+  if(cible){ const rr = cible.pvMax!==undefined ? 22 : cible.r*.85, d = dist(j,cible);
+    if(d - rr <= PORTEE){ laserFin = {x: cible.x - (cible.x-j.x)/d*rr, y: cible.y - (cible.y-j.y)/d*rr};
+      if(Math.random()<.6) etincelles(laserFin.x,laserFin.y,1,cible.pvMax!==undefined?'#ff6b6b':MINERAIS[cible.type].coul,150,.35);
+      if(cible.pvMax!==undefined){ cible.pv -= 34*dt; if(cible.pv<=0) mortPirate(cible); }
+      else { cible.pv -= 42*dt; if(cible.pv<=0) casserRoc(cible); } } }
   for(const r of rocs){ r.x+=r.vx*dt; r.y+=r.vy*dt; r.rot+=r.vr*dt; }
-  // cristaux attirés par le vaisseau
-  for(let i=cristaux.length-1;i>=0;i--){ const c=cristaux[i]; c.t+=dt; const d=dist(c,j);
-    if(d<170 && j.soute<SOUTE_MAX){ c.vx+=(j.x-c.x)/d*900*dt; c.vy+=(j.y-c.y)/d*900*dt; }
+  for(let i=cristaux.length-1;i>=0;i--){ const c=cristaux[i]; c.t+=dt; const d=dist(c,j), place = charge()<SOUTE_MAX;
+    if(d<180 && place){ c.vx+=(j.x-c.x)/d*900*dt; c.vy+=(j.y-c.y)/d*900*dt; }
     c.vx*=Math.exp(-1.5*dt); c.vy*=Math.exp(-1.5*dt); c.x+=c.vx*dt; c.y+=c.vy*dt;
-    if(d<26 && j.soute<SOUTE_MAX){ j.soute++; cristaux.splice(i,1); if(j.soute===SOUTE_MAX) dire('Soute pleine : va vendre à la station.'); }
-    else if(c.t>40) cristaux.splice(i,1); }
-  majPirate(dt);
-  // tirs pirates
+    if(d<26 && place){ j.soute[c.type]++; cristaux.splice(i,1); if(charge()===SOUTE_MAX) dire('Soute pleine : va vendre dans une station.'); }
+    else if(c.t>45) cristaux.splice(i,1); }
+  for(const p of pirates) majPirate(p,dt);
   for(let i=tirs.length-1;i>=0;i--){ const t=tirs[i]; t.x+=t.vx*dt; t.y+=t.vy*dt; t.vie-=dt;
-    if(dist(t,j)<20){ j.boucl-=9; etincelles(t.x,t.y,8,'#ff5a5a',140,.4); tirs.splice(i,1); continue; }
+    if(dist(t,j)<22){ j.boucl-=t.deg; etincelles(t.x,t.y,8,'#ff5a5a',140,.4); tirs.splice(i,1); continue; }
     if(t.vie<=0) tirs.splice(i,1); }
-  if(j.boucl<=0){ explosion(j.x,j.y); j.boucl=100; j.soute=0; j.vx=j.vy=0; j.x=station.x; j.y=station.y+station.r+70;
-    dire('Bouclier à plat. Remorqué à la station, cargaison perdue.', 3.5); }
+  if(j.boucl<=0){ explosion(j.x,j.y); j.boucl=100; j.soute={fer:0,cristal:0,or:0}; j.vx=j.vy=0;
+    if(station){ j.x=station.x; j.y=station.y+station.r+90; dire('Bouclier à plat. Remorqué à la station, cargaison perdue.', 3.5); }
+    else { remorquer('Bouclier à plat. Un remorqueur t\'a ramené à Halo, cargaison perdue.'); } }
   j.boucl = Math.min(100, j.boucl + 2*dt);
-  // particules
   for(let i=parts.length-1;i>=0;i--){ const p=parts[i]; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vie-=dt; if(p.vie<=0) parts.splice(i,1); }
-  // bouton d'amarrage
-  const pret = dist(j,station) < station.r+110 && v < 160;
+  const pret = !carteOuverte && station && dist(j,station) < station.r+120 && v < 160;
   btnAmarrer.style.display = pret ? 'flex' : 'none';
 }
-function casserRoc(r){ rocs.splice(rocs.indexOf(r),1); etincelles(r.x,r.y,18,'#c9a27a',180,.6);
-  const n = Math.round(r.r/14) + (r.riche?3:0);
-  for(let i=0;i<n;i++){ const t=rnd(0,6.28), s=rnd(40,120); cristaux.push({x:r.x,y:r.y,vx:Math.cos(t)*s,vy:Math.sin(t)*s,t:0,riche:r.riche}); }
-  if(r.r>34){ for(let k=0;k<2;k++) nouveauRoc(r.x+rnd(-12,12), r.y+rnd(-12,12), r.r*.55, r.riche); } }
-function mortPirate(){ pirate.vivant=false; pirate.reapp=35; explosion(pirate.x,pirate.y);
-  joueur.credits += 150; dire('Prime encaissée : +150 cr'); }
-function majPirate(dt){ const p=pirate, j=joueur;
-  if(!p.vivant){ p.reapp-=dt; if(p.reapp<=0){ p.vivant=true; p.pv=60; p.x=rnd(800,MONDE-800); p.y=rnd(800,1500); } return; }
-  p.t+=dt; const d=dist(p,j); let tx, ty;
-  if(d<760 && !amarre){ const ang=Math.atan2(p.y-j.y,p.x-j.x)+.6; tx=j.x+Math.cos(ang)*280; ty=j.y+Math.sin(ang)*280;
-    p.cad-=dt; if(p.cad<=0 && d<620){ p.cad=1.1; const a=Math.atan2(j.y-p.y,j.x-p.x)+rnd(-.08,.08);
-      tirs.push({x:p.x,y:p.y,vx:Math.cos(a)*390,vy:Math.sin(a)*390,vie:2}); } }
+function remorquer(msg){ joueur.credits = Math.floor(joueur.credits/2); joueur.carb = 40; entrerSysteme('halo'); dire(msg||'Remorqué jusqu\'à Halo. Le remorqueur a pris la moitié de tes crédits.', 4); }
+function casserRoc(r){ rocs.splice(rocs.indexOf(r),1); etincelles(r.x,r.y,18,MINERAIS[r.type].coul,180,.6);
+  const n = Math.max(1, Math.round(r.r/14));
+  for(let i=0;i<n;i++){ const t=rnd(0,6.28), s=rnd(40,120); cristaux.push({x:r.x,y:r.y,vx:Math.cos(t)*s,vy:Math.sin(t)*s,t:0,type:r.type}); }
+  if(r.r>34){ for(let k=0;k<2;k++) nouveauRoc(r.x+rnd(-12,12), r.y+rnd(-12,12), r.r*.55, r.type); }
+  // on enchaîne sur le morceau le plus proche
+  let best=null, bd=160; for(const q of rocs){ const d=dist(q,r); if(d<bd){ bd=d; best=q; } } cible = best; }
+function mortPirate(p){ p.vivant=false; p.reapp = p.nom ? 1e9 : 40; explosion(p.x,p.y); cible=null;
+  const s=SYS(joueur.sys); joueur.credits += 40*s.danger;
+  if(p.mission){ p.mission.fait=true; joueur.credits += p.mission.prime; dire(`${p.nom} est neutralisé : prime de ${p.mission.prime} cr`, 3.5); majMissions(); }
+  else dire(`Pirate abattu : +${40*s.danger} cr`);
+  for(let i=0;i<5;i++){ const t=rnd(0,6.28), v=rnd(40,120); cristaux.push({x:p.x,y:p.y,vx:Math.cos(t)*v,vy:Math.sin(t)*v,t:0,type:pick(['fer','cristal','or'])}); } }
+function majPirate(p,dt){ const j=joueur;
+  if(!p.vivant){ p.reapp-=dt; if(p.reapp<=0){ const n=nouveauPirate(); Object.assign(p,n); p.pv=p.pvMax; } return; }
+  p.t+=dt; const d=dist(p,j); let tx, ty; const alerte = p.nom ? 900 : 760;
+  if(d<alerte && !amarre){ const ang=Math.atan2(p.y-j.y,p.x-j.x)+.6; tx=j.x+Math.cos(ang)*280; ty=j.y+Math.sin(ang)*280;
+    p.cad-=dt; if(p.cad<=0 && d<620){ p.cad=p.nom?.8:1.1; const a=Math.atan2(j.y-p.y,j.x-p.x)+rnd(-.08,.08);
+      tirs.push({x:p.x,y:p.y,vx:Math.cos(a)*390,vy:Math.sin(a)*390,vie:2,deg:p.degat}); } }
   else { tx=p.patrX+Math.cos(p.t*.3)*380; ty=p.patrY+Math.sin(p.t*.3)*240; }
   const ax=tx-p.x, ay=ty-p.y, l=Math.hypot(ax,ay)||1; p.vx+=ax/l*300*dt; p.vy+=ay/l*300*dt;
   p.vx*=Math.exp(-1.2*dt); p.vy*=Math.exp(-1.2*dt); p.x+=p.vx*dt; p.y+=p.vy*dt;
-  const va=d<760?Math.atan2(j.y-p.y,j.x-p.x):Math.atan2(p.vy,p.vx); let da=va-p.a; da=Math.atan2(Math.sin(da),Math.cos(da)); p.a+=da*Math.min(1,4*dt);
-  if(Math.random()<.5) parts.push({x:p.x-Math.cos(p.a)*18,y:p.y-Math.sin(p.a)*18,vx:-Math.cos(p.a)*120,vy:-Math.sin(p.a)*120,vie:.25,v0:.25,coul:'#ff4d6d',t:2.5}); }
+  const va=d<alerte?Math.atan2(j.y-p.y,j.x-p.x):Math.atan2(p.vy,p.vx); let da=va-p.a; da=Math.atan2(Math.sin(da),Math.cos(da)); p.a+=da*Math.min(1,4*dt);
+  if(Math.random()<.5) parts.push({x:p.x-Math.cos(p.a)*18,y:p.y-Math.sin(p.a)*18,vx:-Math.cos(p.a)*120,vy:-Math.sin(p.a)*120,vie:.25,v0:.25,coul:p.nom?'#c86bff':'#ff4d6d',t:2.5}); }
 
-/* ---------- dessin ---------- */
+/* =================== DESSIN =================== */
+const couches = [ {f:.15,n:140,t:[.6,1.2]}, {f:.35,n:110,t:[.9,1.7]}, {f:.6,n:60,t:[1.3,2.4]} ]
+  .map(c=>({f:c.f, e:Array.from({length:c.n},()=>({x:Math.random(),y:Math.random(),t:rnd(c.t[0],c.t[1]),l:rnd(.4,1)}))}));
+const nebs = {};
+function nebuleuse(s){ if(nebs[s.id]) return nebs[s.id]; const c=document.createElement('canvas'); c.width=c.height=1024; const g=c.getContext('2d');
+  const teinte=[s.soleil, s.planete[1], '#3a1a6a', '#14507a'];
+  for(let i=0;i<5;i++){ const x=rnd(100,900), y=rnd(100,900), r=rnd(260,460); const gr=g.createRadialGradient(x,y,0,x,y,r);
+    gr.addColorStop(0, teinte[i%4]+'40'); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,1024,1024); }
+  return nebs[s.id]=c; }
 function dessinerVaisseau(x,y,a){ cx.save(); cx.translate(x,y); cx.rotate(a); cx.scale(1.35,1.35);
   cx.shadowColor='#5fd8ff'; cx.shadowBlur=14;
   cx.fillStyle='#e9f4ff'; cx.beginPath(); cx.moveTo(26,0); cx.lineTo(-6,-9); cx.lineTo(-18,-20); cx.lineTo(-14,-6); cx.lineTo(-18,0);
@@ -227,21 +360,20 @@ function dessinerVaisseau(x,y,a){ cx.save(); cx.translate(x,y); cx.rotate(a); cx
   cx.shadowBlur=0; cx.fillStyle='#2a9fd8'; cx.beginPath(); cx.moveTo(-6,-9); cx.lineTo(-18,-20); cx.lineTo(-12,-8); cx.closePath(); cx.fill();
   cx.beginPath(); cx.moveTo(-6,9); cx.lineTo(-18,20); cx.lineTo(-12,8); cx.closePath(); cx.fill();
   cx.fillStyle='#0b2b44'; cx.beginPath(); cx.ellipse(8,0,7,3.6,0,0,6.28); cx.fill();
-  cx.fillStyle='#7fe7ff'; cx.beginPath(); cx.ellipse(10,-1,3,1.4,0,0,6.28); cx.fill();
-  cx.restore(); }
-function dessinerPirate(p){ cx.save(); cx.translate(p.x,p.y); cx.rotate(p.a); cx.shadowColor='#ff3355'; cx.shadowBlur=16;
-  cx.fillStyle='#2b0f18'; cx.strokeStyle='#ff3d5e'; cx.lineWidth=2.5;
+  cx.fillStyle='#7fe7ff'; cx.beginPath(); cx.ellipse(10,-1,3,1.4,0,0,6.28); cx.fill(); cx.restore(); }
+function dessinerPirate(p){ cx.save(); cx.translate(p.x,p.y); cx.rotate(p.a); const c=p.nom?'#c86bff':'#ff3d5e'; cx.shadowColor=c; cx.shadowBlur=16;
+  if(p.nom) cx.scale(1.3,1.3);
+  cx.fillStyle=p.nom?'#1e0f2b':'#2b0f18'; cx.strokeStyle=c; cx.lineWidth=2.5;
   cx.beginPath(); cx.moveTo(24,0); cx.lineTo(4,-8); cx.lineTo(-4,-24); cx.lineTo(-16,-10); cx.lineTo(-12,0); cx.lineTo(-16,10); cx.lineTo(-4,24); cx.lineTo(4,8); cx.closePath();
-  cx.fill(); cx.stroke(); cx.shadowBlur=0; cx.fillStyle='#ff9aa8'; cx.beginPath(); cx.arc(6,0,3.5,0,6.28); cx.fill(); cx.restore();
-  // barre de vie
-  cx.fillStyle='rgba(0,0,0,.6)'; cx.fillRect(p.x-24,p.y-38,48,6); cx.fillStyle='#ff3d5e'; cx.fillRect(p.x-24,p.y-38,48*Math.max(0,p.pv)/60,6); }
-function dessinerRoc(r){ cx.save(); cx.translate(r.x,r.y); cx.rotate(r.rot);
-  const g=cx.createRadialGradient(-r.r*.35,-r.r*.35,r.r*.1,0,0,r.r*1.1); g.addColorStop(0,r.riche?'#8d8aa0':'#9a8470'); g.addColorStop(1,r.riche?'#2b2a3a':'#3a2e26');
+  cx.fill(); cx.stroke(); cx.shadowBlur=0; cx.fillStyle='#ffd0e0'; cx.beginPath(); cx.arc(6,0,3.5,0,6.28); cx.fill(); cx.restore();
+  cx.fillStyle='rgba(0,0,0,.6)'; cx.fillRect(p.x-26,p.y-42,52,6); cx.fillStyle=c; cx.fillRect(p.x-26,p.y-42,52*Math.max(0,p.pv)/p.pvMax,6);
+  if(p.nom){ cx.font='800 15px system-ui'; cx.textAlign='center'; cx.fillStyle='#fff'; cx.strokeStyle='#000'; cx.lineWidth=3; cx.strokeText(p.nom,p.x,p.y-50); cx.fillText(p.nom,p.x,p.y-50); } }
+function dessinerRoc(r){ const m=MINERAIS[r.type]; cx.save(); cx.translate(r.x,r.y); cx.rotate(r.rot);
+  const g=cx.createRadialGradient(-r.r*.35,-r.r*.35,r.r*.1,0,0,r.r*1.1); g.addColorStop(0,m.roc[0]); g.addColorStop(1,m.roc[1]);
   cx.fillStyle=g; cx.beginPath(); r.forme.forEach(([px,py],i)=>i?cx.lineTo(px,py):cx.moveTo(px,py)); cx.closePath(); cx.fill();
   cx.strokeStyle='rgba(255,255,255,.12)'; cx.lineWidth=1.5; cx.stroke();
-  if(r.riche){ cx.shadowColor='#5ff3ff'; cx.shadowBlur=10; cx.fillStyle='#5ff3ff';
-    for(let k=0;k<3;k++){ const t=k*2.1+.4, d=r.r*.45; cx.beginPath(); cx.moveTo(Math.cos(t)*d,Math.sin(t)*d-5); cx.lineTo(Math.cos(t)*d+3,Math.sin(t)*d);
-      cx.lineTo(Math.cos(t)*d,Math.sin(t)*d+5); cx.lineTo(Math.cos(t)*d-3,Math.sin(t)*d); cx.fill(); } }
+  cx.shadowColor=m.coul; cx.shadowBlur=10; cx.fillStyle=m.coul;
+  for(let k=0;k<3;k++){ const t=k*2.1+.4, d=r.r*.45, X=Math.cos(t)*d, Y=Math.sin(t)*d; cx.beginPath(); cx.moveTo(X,Y-5); cx.lineTo(X+3,Y); cx.lineTo(X,Y+5); cx.lineTo(X-3,Y); cx.fill(); }
   cx.restore(); }
 function dessinerStation(s){ cx.save(); cx.translate(s.x,s.y);
   const g=cx.createRadialGradient(0,0,0,0,0,s.r*2.2); g.addColorStop(0,'rgba(80,170,255,.18)'); g.addColorStop(1,'rgba(0,0,0,0)'); cx.fillStyle=g; cx.beginPath(); cx.arc(0,0,s.r*2.2,0,6.28); cx.fill();
@@ -251,78 +383,90 @@ function dessinerStation(s){ cx.save(); cx.translate(s.x,s.y);
   for(let k=0;k<12;k++){ const t=k/12*6.28, on=(Math.floor(performance.now()/400)+k)%3===0;
     cx.fillStyle=on?'#7ff0ff':'#24506a'; cx.beginPath(); cx.arc(Math.cos(t)*s.r,Math.sin(t)*s.r,4,0,6.28); cx.fill(); }
   cx.rotate(-s.ang*2); cx.fillStyle='#dfe8f5'; cx.beginPath(); cx.arc(0,0,34,0,6.28); cx.fill();
-  cx.fillStyle='#2a9fd8'; cx.beginPath(); cx.arc(0,0,16,0,6.28); cx.fill(); cx.restore(); }
+  cx.fillStyle='#2a9fd8'; cx.beginPath(); cx.arc(0,0,16,0,6.28); cx.fill(); cx.restore();
+  cx.font='800 16px system-ui'; cx.textAlign='center'; cx.fillStyle='#fff'; cx.strokeStyle='#000'; cx.lineWidth=3; cx.strokeText(s.nom,s.x,s.y-s.r-26); cx.fillText(s.nom,s.x,s.y-s.r-26); }
 function dessinerPlanete(p){ cx.save(); cx.translate(p.x,p.y);
-  const halo=cx.createRadialGradient(0,0,p.r*.9,0,0,p.r*1.35); halo.addColorStop(0,'rgba(90,200,255,.35)'); halo.addColorStop(1,'rgba(0,0,0,0)');
+  const halo=cx.createRadialGradient(0,0,p.r*.9,0,0,p.r*1.35); halo.addColorStop(0,p.c[0]+'55'); halo.addColorStop(1,'rgba(0,0,0,0)');
   cx.fillStyle=halo; cx.beginPath(); cx.arc(0,0,p.r*1.35,0,6.28); cx.fill();
   const lx=soleil.x-p.x, ly=soleil.y-p.y, l=Math.hypot(lx,ly);
-  const g=cx.createRadialGradient(lx/l*p.r*.5,ly/l*p.r*.5,p.r*.1,0,0,p.r); g.addColorStop(0,'#7fd6c8'); g.addColorStop(.55,'#2f7d9a'); g.addColorStop(1,'#0c1c33');
+  const g=cx.createRadialGradient(lx/l*p.r*.5,ly/l*p.r*.5,p.r*.1,0,0,p.r); g.addColorStop(0,p.c[0]); g.addColorStop(.55,p.c[1]); g.addColorStop(1,'#060a14');
   cx.fillStyle=g; cx.beginPath(); cx.arc(0,0,p.r,0,6.28); cx.fill();
-  cx.save(); cx.clip(); cx.rotate(p.ang); cx.globalAlpha=.25; cx.fillStyle='#e8fff6';
+  cx.save(); cx.clip(); cx.rotate(p.ang); cx.globalAlpha=.22; cx.fillStyle='#fff';
   for(let k=-3;k<=3;k++){ cx.beginPath(); cx.ellipse(0,k*p.r*.28,p.r*1.1,p.r*.05,0,0,6.28); cx.fill(); } cx.restore();
-  cx.rotate(-.35); cx.strokeStyle='rgba(220,200,160,.55)'; cx.lineWidth=14; cx.beginPath(); cx.ellipse(0,0,p.r*1.7,p.r*.38,0,Math.PI*1.02,Math.PI*1.98,true); cx.stroke();
+  cx.rotate(-.35); cx.strokeStyle='rgba(220,200,160,.5)'; cx.lineWidth=14; cx.beginPath(); cx.ellipse(0,0,p.r*1.7,p.r*.38,0,Math.PI*1.02,Math.PI*1.98,true); cx.stroke();
   cx.restore(); }
-function dessinerSoleil(s){ const g=cx.createRadialGradient(s.x,s.y,0,s.x,s.y,s.r*4); g.addColorStop(0,'rgba(255,240,200,1)'); g.addColorStop(.12,'rgba(255,200,90,.95)');
-  g.addColorStop(.3,'rgba(255,130,40,.35)'); g.addColorStop(1,'rgba(0,0,0,0)'); cx.fillStyle=g; cx.beginPath(); cx.arc(s.x,s.y,s.r*4,0,6.28); cx.fill(); }
-
+function dessinerSoleil(s){ const g=cx.createRadialGradient(s.x,s.y,0,s.x,s.y,s.r*4); g.addColorStop(0,'#fffbe8'); g.addColorStop(.12,s.coul);
+  g.addColorStop(.3,s.coul+'55'); g.addColorStop(1,'rgba(0,0,0,0)'); cx.fillStyle=g; cx.beginPath(); cx.arc(s.x,s.y,s.r*4,0,6.28); cx.fill(); }
 function fleche(o, coul){ const z=ZOOM(), sx=(o.x-joueur.x)*z+W/2, sy=(o.y-joueur.y)*z+H/2, m=34;
   if(sx>m && sx<W-m && sy>m && sy<H-m) return;
   const a=Math.atan2(sy-H/2,sx-W/2), rx=W/2-m, ry=H/2-m, k=Math.min(Math.abs(rx/Math.cos(a)),Math.abs(ry/Math.sin(a)));
   const x=W/2+Math.cos(a)*k, y=H/2+Math.sin(a)*k; cx.save(); cx.translate(x,y); cx.rotate(a);
   cx.fillStyle=coul; cx.strokeStyle='#000'; cx.lineWidth=2; cx.beginPath(); cx.moveTo(14,0); cx.lineTo(-8,-10); cx.lineTo(-3,0); cx.lineTo(-8,10); cx.closePath(); cx.fill(); cx.stroke(); cx.restore(); }
-
-function hud(){ const j=joueur, x=14, y=14 + (parseInt(getComputedStyle(document.body).paddingTop)||0);
-  cx.fillStyle='rgba(5,10,20,.78)'; cx.beginPath(); cx.roundRect(x-6,y-6,190,78,12); cx.fill();
+function hud(surCarte){ const j=joueur, x=14, y=14;
+  cx.textAlign='left'; cx.fillStyle='rgba(5,10,20,.8)'; cx.beginPath(); cx.roundRect(x-6,y-6,196,98,12); cx.fill();
   const barre=(yy,val,coul,lab)=>{ cx.fillStyle='#fff'; cx.font='700 12px system-ui'; cx.fillText(lab,x,yy+10);
-    cx.fillStyle='rgba(255,255,255,.18)'; cx.fillRect(x+44,yy,128,12); cx.fillStyle=coul; cx.fillRect(x+44,yy,128*val/100,12); };
+    cx.fillStyle='rgba(255,255,255,.18)'; cx.fillRect(x+48,yy,128,12); cx.fillStyle=coul; cx.fillRect(x+48,yy,128*val/100,12); };
   barre(y,j.carb, j.carb<20?'#ff5a3d':'#ffb21e','CARB'); barre(y+20,j.boucl,'#4fd3ff','BOUCL');
-  cx.fillStyle='#5ff3ff'; cx.beginPath(); cx.moveTo(x+6,y+42); cx.lineTo(x+11,y+50); cx.lineTo(x+6,y+58); cx.lineTo(x+1,y+50); cx.fill();
-  cx.fillStyle='#fff'; cx.font='800 15px system-ui'; cx.fillText(`${j.soute}/${SOUTE_MAX}`, x+18, y+56);
-  cx.fillStyle='#ffd65a'; cx.fillText(`${j.credits} cr`, x+92, y+56);
-  // mini-carte
-  const R=56, mx=W-R-14, my=R+14; cx.fillStyle='rgba(5,10,20,.78)'; cx.beginPath(); cx.arc(mx,my,R+4,0,6.28); cx.fill();
+  let xx=x; for(const [k,m] of Object.entries(MINERAIS)){ cx.fillStyle=m.coul; cx.beginPath(); cx.moveTo(xx+5,y+40); cx.lineTo(xx+10,y+48); cx.lineTo(xx+5,y+56); cx.lineTo(xx,y+48); cx.fill();
+    cx.fillStyle='#fff'; cx.font='800 14px system-ui'; cx.fillText(j.soute[k], xx+14, y+53); xx+=52; }
+  cx.fillStyle='#ffd65a'; cx.font='800 15px system-ui'; cx.fillText(`${j.credits} cr`, x, y+80);
+  cx.fillStyle='#b8c4d8'; cx.font='700 13px system-ui'; cx.fillText(SYS(j.sys).nom + (j.missions.length?` · ${j.missions.length} contrat${j.missions.length>1?'s':''}`:''), x+74, y+80);
+  if(surCarte) return;
+  const R=56, mx=W-R-14, my=R+14; cx.fillStyle='rgba(5,10,20,.8)'; cx.beginPath(); cx.arc(mx,my,R+4,0,6.28); cx.fill();
   cx.strokeStyle='rgba(255,255,255,.5)'; cx.lineWidth=2; cx.stroke();
   const pt=(o,r,c)=>{ cx.fillStyle=c; cx.beginPath(); cx.arc(mx+(o.x/MONDE-.5)*2*R*.95, my+(o.y/MONDE-.5)*2*R*.95, r, 0, 6.28); cx.fill(); };
-  pt(soleil,5,'#ffcf5a'); pt(planete,5,'#4fb6d8'); pt(station,4,'#fff'); if(pirate.vivant) pt(pirate,3,'#ff3d5e');
-  cx.fillStyle='rgba(200,170,130,.6)'; for(const r of rocs) if(Math.random()<1) { cx.fillRect(mx+(r.x/MONDE-.5)*2*R*.95, my+(r.y/MONDE-.5)*2*R*.95,1.5,1.5); }
+  pt(soleil,5,soleil.coul); pt(planete,5,planete.c[0]); if(station) pt(station,4,'#fff');
+  for(const p of pirates) if(p.vivant) pt(p,p.nom?4:3,p.nom?'#c86bff':'#ff3d5e');
+  for(const r of rocs){ cx.fillStyle=MINERAIS[r.type].coul+'99'; cx.fillRect(mx+(r.x/MONDE-.5)*2*R*.95, my+(r.y/MONDE-.5)*2*R*.95,1.5,1.5); }
   pt(j,3.5,'#7dff7d'); }
-
-function dessiner(){ const j=joueur, z=ZOOM();
+function dessiner(){ const j=joueur, z=ZOOM(), s=SYS(j.sys);
+  if(carteOuverte){ dessinerCarte(); return; }
   cx.fillStyle='#05070f'; cx.fillRect(0,0,W,H);
-  // nébuleuse et étoiles en parallaxe
-  const nf=.08, ns=Math.max(W,H)*1.6; cx.globalAlpha=1;
-  cx.drawImage(neb, -((j.x*nf)%ns+ns)%ns, -((j.y*nf)%ns+ns)%ns, ns, ns);
-  cx.drawImage(neb, -((j.x*nf)%ns+ns)%ns+ns, -((j.y*nf)%ns+ns)%ns, ns, ns);
-  cx.drawImage(neb, -((j.x*nf)%ns+ns)%ns, -((j.y*nf)%ns+ns)%ns+ns, ns, ns);
+  const neb=nebuleuse(s), nf=.08, ns=Math.max(W,H)*1.6, ox=-((j.x*nf)%ns+ns)%ns, oy=-((j.y*nf)%ns+ns)%ns;
+  for(const [a,b] of [[0,0],[ns,0],[0,ns],[ns,ns]]) cx.drawImage(neb, ox+a, oy+b, ns, ns);
+  const vit = saut ? Math.min(1, saut.t<1.3 ? saut.t/1.3 : (1.9-saut.t)/.6) : 0;
   for(const c of couches){ for(const e of c.e){ const sx=((e.x*W*3 - j.x*c.f)%W+W)%W, sy=((e.y*H*3 - j.y*c.f)%H+H)%H;
-    cx.globalAlpha=e.l; cx.fillStyle='#fff'; cx.fillRect(sx,sy,e.t,e.t); } } cx.globalAlpha=1;
-  // monde
+    cx.globalAlpha=e.l; cx.fillStyle='#fff';
+    if(vit>0){ const dx=sx-W/2, dy=sy-H/2, l=vit*c.f*120; cx.strokeStyle='#cfe8ff'; cx.lineWidth=e.t; cx.beginPath(); cx.moveTo(sx,sy); cx.lineTo(sx+dx/W*l*4,sy+dy/H*l*4); cx.stroke(); }
+    else cx.fillRect(sx,sy,e.t,e.t); } } cx.globalAlpha=1;
   cx.save(); cx.translate(W/2,H/2); cx.scale(z,z); cx.translate(-j.x,-j.y);
-  dessinerSoleil(soleil); dessinerPlanete(planete); dessinerStation(station);
+  dessinerSoleil(soleil); dessinerPlanete(planete); if(station) dessinerStation(station);
   const vue = 900/z;
   for(const r of rocs) if(Math.abs(r.x-j.x)<vue && Math.abs(r.y-j.y)<vue) dessinerRoc(r);
-  for(const c of cristaux){ cx.save(); cx.translate(c.x,c.y); cx.rotate(c.t*2); cx.shadowColor='#5ff3ff'; cx.shadowBlur=12; cx.fillStyle=c.riche?'#9ffcff':'#5ff3ff';
+  for(const c of cristaux){ cx.save(); cx.translate(c.x,c.y); cx.rotate(c.t*2); cx.shadowColor=MINERAIS[c.type].coul; cx.shadowBlur=12; cx.fillStyle=MINERAIS[c.type].coul;
     cx.beginPath(); cx.moveTo(0,-7); cx.lineTo(5,0); cx.lineTo(0,7); cx.lineTo(-5,0); cx.fill(); cx.restore(); }
   for(const t of tirs){ cx.fillStyle='#ff5a5a'; cx.shadowColor='#ff2a2a'; cx.shadowBlur=12; cx.beginPath(); cx.arc(t.x,t.y,5,0,6.28); cx.fill(); } cx.shadowBlur=0;
   for(const p of parts){ cx.globalAlpha=Math.max(0,p.vie/p.v0); cx.fillStyle=p.coul; cx.fillRect(p.x-p.t/2,p.y-p.t/2,p.t,p.t); } cx.globalAlpha=1;
-  if(pirate.vivant) dessinerPirate(pirate);
-  if(laserFin){ const ex=j.x+Math.cos(j.a)*laserFin.d, ey=j.y+Math.sin(j.a)*laserFin.d, nx=j.x+Math.cos(j.a)*24, ny=j.y+Math.sin(j.a)*24;
-    cx.strokeStyle='rgba(255,60,110,.45)'; cx.lineWidth=9; cx.beginPath(); cx.moveTo(nx,ny); cx.lineTo(ex,ey); cx.stroke();
-    cx.strokeStyle='#ffe0ea'; cx.lineWidth=2.5; cx.beginPath(); cx.moveTo(nx,ny); cx.lineTo(ex,ey); cx.stroke(); }
+  for(const p of pirates) if(p.vivant) dessinerPirate(p);
+  // la cible verrouillée
+  if(cibleVivante()){ const rr=(cible.pvMax!==undefined?30:cible.r)+12, t=performance.now()/500, loin = dist(j,cible)-rr+12 > PORTEE;
+    cx.strokeStyle = loin ? 'rgba(255,255,255,.7)' : '#ff3d6a'; cx.lineWidth=3;
+    for(let k=0;k<4;k++){ const a=t+k*Math.PI/2; cx.beginPath(); cx.arc(cible.x,cible.y,rr,a,a+.8); cx.stroke(); } }
+  if(laserFin){ const nx=j.x+Math.cos(Math.atan2(laserFin.y-j.y,laserFin.x-j.x))*24, ny=j.y+Math.sin(Math.atan2(laserFin.y-j.y,laserFin.x-j.x))*24;
+    cx.strokeStyle='rgba(255,60,110,.45)'; cx.lineWidth=9; cx.beginPath(); cx.moveTo(nx,ny); cx.lineTo(laserFin.x,laserFin.y); cx.stroke();
+    cx.strokeStyle='#ffe0ea'; cx.lineWidth=2.5; cx.beginPath(); cx.moveTo(nx,ny); cx.lineTo(laserFin.x,laserFin.y); cx.stroke(); }
   if(!amarre) dessinerVaisseau(j.x,j.y,j.a);
-  // bouclier visible quand on est touché
-  if(j.boucl<99 && !amarre){ cx.strokeStyle=`rgba(79,211,255,${.15+.25*(1-j.boucl/100)})`; cx.lineWidth=3; cx.beginPath(); cx.arc(j.x,j.y,30,0,6.28); cx.stroke(); }
+  if(j.boucl<99 && !amarre){ cx.strokeStyle=`rgba(79,211,255,${.15+.25*(1-j.boucl/100)})`; cx.lineWidth=3; cx.beginPath(); cx.arc(j.x,j.y,32,0,6.28); cx.stroke(); }
   cx.restore();
-  // repères hors écran
-  fleche(station,'#ffffff'); if(pirate.vivant && dist(pirate,j)<1600) fleche(pirate,'#ff3d5e');
-  // manche virtuel
+  if(station) fleche(station,'#ffffff');
+  for(const p of pirates) if(p.vivant && (p.nom || dist(p,j)<1600)) fleche(p, p.nom?'#c86bff':'#ff3d5e');
+  if(cibleVivante() && dist(j,cible)>PORTEE+60) fleche(cible,'#ff3d6a');
   if(manche.actif && manche.id!=='m'){ cx.strokeStyle='rgba(255,255,255,.55)'; cx.lineWidth=3; cx.beginPath(); cx.arc(manche.ox,manche.oy,60,0,6.28); cx.stroke();
     const l=Math.min(60,Math.hypot(manche.dx,manche.dy)), a=Math.atan2(manche.dy,manche.dx);
     cx.fillStyle='rgba(255,255,255,.85)'; cx.beginPath(); cx.arc(manche.ox+Math.cos(a)*l, manche.oy+Math.sin(a)*l, 24, 0, 6.28); cx.fill(); }
   hud(); }
 
+// en panne sèche, loin de toute station : le remorqueur, depuis la carte
+function verifierPanne(){ const s=SYS(joueur.sys); if(station || !carteOuverte || choixCarte) return;
+  const peutPartir = SYSTEMES.some(o=>o.id!==s.id && Math.hypot(o.x-s.x,o.y-s.y)<=PORTEE_SAUT && joueur.carb>=coutSaut(o,s));
+  if(!peutPartir && sautVoile.style.display!=='flex'){ sautBulle.innerHTML = `<h2>En panne sèche</h2><div class="sous">Pas assez de carburant pour sauter, et aucune station ici.</div>
+    <div class="ligne"><button class="a g" id="sNon">Fermer</button><button class="a r" id="remorque">Remorqueur · moitié des crédits</button></div>`; sautVoile.style.display='flex'; } }
+sautBulle.addEventListener('click', e=>{ if(e.target.id==='remorque'){ sautVoile.style.display='none'; carteOuverte=false; remorquer(); } });
+
+entrerSysteme('halo');
 function boucle(t){ const dt=Math.min(.05,(t-avant)/1000); avant=t;
-  try{ maj(dt); dessiner(); }catch(e){ console.error(e); }
+  try{ maj(dt); verifierPanne(); dessiner(); btnCarte.textContent = carteOuverte?'FERMER':'CARTE';
+    btnLaser.style.display = (carteOuverte||amarre)?'none':'flex'; if(carteOuverte) btnAmarrer.style.display='none'; }catch(e){ console.error(e); }
   requestAnimationFrame(boucle); }
 requestAnimationFrame(boucle);
 </script>
