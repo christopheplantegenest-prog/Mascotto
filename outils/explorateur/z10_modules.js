@@ -197,3 +197,25 @@ ZONES.foret.objets.push({ id:'mod-f1', x:1, y:5, quoi:'restes', n:1 });
 for (const [z, x, y, quoi, n] of [['route2', 27, 12, 'totalsoin', 1], ['ville', 2, 2, 'supercapsule', 2], ['route3', 24, 10, 'ct_aeropique', 1],
   ['hautecime', 33, 2, 'ct_lanceflamme', 1], ['mirage', 2, 2, 'grelot', 1], ['passage', 1, 1, 'totalsoin', 2], ['grotte', 20, 2, 'ct_eclair', 1]])
   if (ZONES[z]) (ZONES[z].caches = ZONES[z].caches || []).push({ id:'scan-' + z, x, y, quoi, n });
+
+/* ---------- Correctifs (retours du 07/12) ---------- */
+// 1) toucher une case : le trajet tient compte de l'eau quand on a l'Hydroglisseur (avant, les objets
+//    posés sur un îlot n'avaient aucune case « accessible » autour d'eux, on ne pouvait pas les ramasser)
+{ const planifierSansSurf = planifier;
+  planifier = function(...a){ surfPossible = aModule('hydro'); try { return planifierSansSurf(...a); } finally { surfPossible = false; } }; }
+// 2) avec l'Hydroglisseur, toucher l'eau fait glisser dessus, au lieu de sortir la canne à pêche
+const sansCanneSurLEau = (f)=> function(...a){
+  if (D.sac.canne && zone && zone.surf && aModule('hydro')){ const c = D.sac.canne; D.sac.canne = 0; try { return f.apply(this, a); } finally { D.sac.canne = c; } }
+  return f.apply(this, a); };
+interactifEn = sansCanneSurLEau(interactifEn);
+interagir = sansCanneSurLEau(interagir);
+// 3) un robot abîmé par un objet sans effet (la ration utilisée sur lui) : on le remet d'aplomb au chargement
+{ const deduireAvantReparer = deduireLieuxVus;
+  deduireLieuxVus = function(...a){
+    const r0 = deduireAvantReparer.apply(this, a);
+    for (const r of [].concat(D.equipe || [], D.reserve || [])){
+      if (!r || estOeuf(r)) continue;
+      if (!Number.isFinite(r.pv)){ r.pv = stats(r).pvMax; r.pvAff = r.pv; }
+      if (!Number.isFinite(r.pvAff)) r.pvAff = r.pv;
+    }
+    return r0; }; }

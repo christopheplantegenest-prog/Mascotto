@@ -642,9 +642,11 @@ async function entreeVille(){
   if (zone.id === 'ville'){ kaelPart(k); }
 }
 
+// un objet qui ne soigne, ne capture ni ne s'apprend : il sert à quelqu'un (une quête), pas à un robot
+function sansEffet(ob){ return !(ob.soin || ob.rappel || ob.statut || ob.pp || ob.capture || ob.ct || ob.tenu || ob.boost); }
 async function menuSac(enCombat){
   // en combat : seulement ce qui sert en combat (pas les CT, pas les objets rares)
-  const ids = Object.keys(OBJETS).filter(k=> D.sac[k] > 0 && (!enCombat || !(OBJETS[k].ct || OBJETS[k].cle || tenuSeul(OBJETS[k]))));
+  const ids = Object.keys(OBJETS).filter(k=> D.sac[k] > 0 && (!enCombat || !(OBJETS[k].ct || OBJETS[k].cle || tenuSeul(OBJETS[k]) || sansEffet(OBJETS[k]))));
   if (!ids.length){ await parle(enCombat ? 'Rien d\'utile dans ton sac.' : 'Ton sac est vide.'); return null; }
   const i = await demander(ids.map(k=> ({ html: OBJETS[k].nom + ' <small style="display:inline">× ' + D.sac[k] + '</small><small>' + OBJETS[k].aide + '</small>' })),
     { large:true, haut:true, titre:'Sac · ' + (D.argent || 0) + ' crédits' });
@@ -653,7 +655,7 @@ async function menuSac(enCombat){
   if (enCombat) return quoi;
   if (ob.capture){ await parle('Une Capsule se lance pendant un combat contre un robot sauvage.'); return null; }
   if (ob.ct){ await utiliserCT(quoi); return null; }
-  if (ob.cle){ await parle(ob.aide); return null; }
+  if (ob.cle || sansEffet(ob)){ await parle(ob.aide); return null; }   // un objet à donner à quelqu'un (la ration) ne s'utilise pas sur un robot
   if (tenuSeul(ob)){ await donnerATenir(quoi); return null; }
   if (ob.tenu){ const u = await demander(['Utiliser', 'Faire tenir'], { haut:true, titre: ob.nom }); if (u < 0) return null; if (u === 1){ await donnerATenir(quoi, true); return null; } }
   const utile = (r)=> !estOeuf(r) && ob.rappel ? r.pv <= 0 : ob.statut ? (r.pv > 0 && !!r.statut) : ob.pp ? r.pv > 0 : (r.pv > 0 && r.pv < stats(r).pvMax);

@@ -1662,9 +1662,11 @@ async function entreeVille(){
   if (zone.id === 'ville'){ kaelPart(k); }
 }
 
+// un objet qui ne soigne, ne capture ni ne s'apprend : il sert à quelqu'un (une quête), pas à un robot
+function sansEffet(ob){ return !(ob.soin || ob.rappel || ob.statut || ob.pp || ob.capture || ob.ct || ob.tenu || ob.boost); }
 async function menuSac(enCombat){
   // en combat : seulement ce qui sert en combat (pas les CT, pas les objets rares)
-  const ids = Object.keys(OBJETS).filter(k=> D.sac[k] > 0 && (!enCombat || !(OBJETS[k].ct || OBJETS[k].cle || tenuSeul(OBJETS[k]))));
+  const ids = Object.keys(OBJETS).filter(k=> D.sac[k] > 0 && (!enCombat || !(OBJETS[k].ct || OBJETS[k].cle || tenuSeul(OBJETS[k]) || sansEffet(OBJETS[k]))));
   if (!ids.length){ await parle(enCombat ? 'Rien d\'utile dans ton sac.' : 'Ton sac est vide.'); return null; }
   const i = await demander(ids.map(k=> ({ html: OBJETS[k].nom + ' <small style="display:inline">× ' + D.sac[k] + '</small><small>' + OBJETS[k].aide + '</small>' })),
     { large:true, haut:true, titre:'Sac · ' + (D.argent || 0) + ' crédits' });
@@ -1673,7 +1675,7 @@ async function menuSac(enCombat){
   if (enCombat) return quoi;
   if (ob.capture){ await parle('Une Capsule se lance pendant un combat contre un robot sauvage.'); return null; }
   if (ob.ct){ await utiliserCT(quoi); return null; }
-  if (ob.cle){ await parle(ob.aide); return null; }
+  if (ob.cle || sansEffet(ob)){ await parle(ob.aide); return null; }   // un objet à donner à quelqu'un (la ration) ne s'utilise pas sur un robot
   if (tenuSeul(ob)){ await donnerATenir(quoi); return null; }
   if (ob.tenu){ const u = await demander(['Utiliser', 'Faire tenir'], { haut:true, titre: ob.nom }); if (u < 0) return null; if (u === 1){ await donnerATenir(quoi, true); return null; } }
   const utile = (r)=> !estOeuf(r) && ob.rappel ? r.pv <= 0 : ob.statut ? (r.pv > 0 && !!r.statut) : ob.pp ? r.pv > 0 : (r.pv > 0 && r.pv < stats(r).pvMax);
@@ -4967,6 +4969,28 @@ ZONES.foret.objets.push({ id:'mod-f1', x:1, y:5, quoi:'restes', n:1 });
 for (const [z, x, y, quoi, n] of [['route2', 27, 12, 'totalsoin', 1], ['ville', 2, 2, 'supercapsule', 2], ['route3', 24, 10, 'ct_aeropique', 1],
   ['hautecime', 33, 2, 'ct_lanceflamme', 1], ['mirage', 2, 2, 'grelot', 1], ['passage', 1, 1, 'totalsoin', 2], ['grotte', 20, 2, 'ct_eclair', 1]])
   if (ZONES[z]) (ZONES[z].caches = ZONES[z].caches || []).push({ id:'scan-' + z, x, y, quoi, n });
+
+/* ---------- Correctifs (retours du 07/12) ---------- */
+// 1) toucher une case : le trajet tient compte de l'eau quand on a l'Hydroglisseur (avant, les objets
+//    posés sur un îlot n'avaient aucune case « accessible » autour d'eux, on ne pouvait pas les ramasser)
+{ const planifierSansSurf = planifier;
+  planifier = function(...a){ surfPossible = aModule('hydro'); try { return planifierSansSurf(...a); } finally { surfPossible = false; } }; }
+// 2) avec l'Hydroglisseur, toucher l'eau fait glisser dessus, au lieu de sortir la canne à pêche
+const sansCanneSurLEau = (f)=> function(...a){
+  if (D.sac.canne && zone && zone.surf && aModule('hydro')){ const c = D.sac.canne; D.sac.canne = 0; try { return f.apply(this, a); } finally { D.sac.canne = c; } }
+  return f.apply(this, a); };
+interactifEn = sansCanneSurLEau(interactifEn);
+interagir = sansCanneSurLEau(interagir);
+// 3) un robot abîmé par un objet sans effet (la ration utilisée sur lui) : on le remet d'aplomb au chargement
+{ const deduireAvantReparer = deduireLieuxVus;
+  deduireLieuxVus = function(...a){
+    const r0 = deduireAvantReparer.apply(this, a);
+    for (const r of [].concat(D.equipe || [], D.reserve || [])){
+      if (!r || estOeuf(r)) continue;
+      if (!Number.isFinite(r.pv)){ r.pv = stats(r).pvMax; r.pvAff = r.pv; }
+      if (!Number.isFinite(r.pvAff)) r.pvAff = r.pv;
+    }
+    return r0; }; }
 /* =====================================================================================
    L'AMBIANCE SUR LA CARTE (graphismes, lot 1)
    - la lumière suit l'heure du téléphone : matin doré, soir orangé (la nuit existait déjà),
