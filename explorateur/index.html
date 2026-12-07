@@ -5130,6 +5130,10 @@ const chargerRobotsHDSeul = chargerRobotsHD;
 chargerRobotsHD = async function(){
   let P = null; try { P = window.parent !== window ? window.parent : null; } catch(e){}
   if (!P) return;   // les images gardées sont déjà posées pendant l'écran de chargement
+  if (typeof P.explorateurRefsDecor === 'function' && typeof P.internalizeSceneImage === 'function'){
+    try { await synchroImages({ refs: async ()=> ({ decors: await P.explorateurRefsDecor(), persos: typeof P.explorateurRefsPersos === 'function' ? await P.explorateurRefsPersos() : {} }),
+      image: (ref)=> P.internalizeSceneImage(ref) }); } catch(e){}
+    return; }
   try {
     if (typeof P.explorateurImagesDecor === 'function'){ const dec = await P.explorateurImagesDecor();
       for (const [k, src] of Object.entries(dec || {})){ if (FICHIERS_DECOR[k] || !src) continue; poserImageDecor(k, src); garderImage('d', k, src); } }
@@ -5157,29 +5161,35 @@ const CONFIG_MASCOTTO = { apiKey:'AIzaSyDYZ24YFOuL9s2TmgAyiEwCf1PtZeeSgTc', auth
   storageBucket:'mascotto-a2afc.firebasestorage.app', messagingSenderId:'467516847674', appId:'1:467516847674:web:f8ad795768ea6757d92703' };
 const CLE_REFS_MASCOTTO = 'explorateur-refs-mascotto';
 function chargerScript(src){ return new Promise((ok, ko)=>{ const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); }); }
+/* une source d'images : refs() → { decors:{clé:ref}, persos:{clé:ref} } ; image(ref) → dataURL
+   On ne redemande QUE les images nouvelles ou reposées (on garde la référence de chacune),
+   six à la fois, et chacune s'affiche dès qu'elle arrive. */
+async function synchroImages(source){
+  const tout = await source.refs(); let connus = {}; try { connus = JSON.parse(localStorage.getItem(CLE_REFS_MASCOTTO) || '{}'); } catch(e){}
+  const cache = await caches.open(CACHE_MASCOTTO), travail = [];
+  for (const [genre, liste, fichiers] of [['d', tout.decors || {}, FICHIERS_DECOR], ['p', tout.persos || {}, FICHIERS_PERSOS]])
+    for (const [k, ref] of Object.entries(liste)){ if (fichiers[k] || !ref) continue;
+      const deja = connus[genre + ':' + k] === ref && (genre === 'd' ? DECOR_HD[k] && DECOR_HD[k].hd : PERSO_HD[k]);
+      if (!deja) travail.push([genre, k, ref]); }
+  let n = 0;
+  const ouvrier = async ()=>{ while (travail.length){ const [genre, k, ref] = travail.shift();
+    try { const src = await source.image(ref); if (!src) continue;
+      if (genre === 'd') poserImageDecor(k, src); else poserPersoHD(k, src);
+      await garderImage(genre, k, src); connus[genre + ':' + k] = ref; n++;
+      try { localStorage.setItem(CLE_REFS_MASCOTTO, JSON.stringify(connus)); } catch(e){}
+    } catch(e){} } };
+  await Promise.all([1, 2, 3, 4, 5, 6].map(ouvrier));
+  return n;
+}
 async function synchroMascotto(){
   if (navigator.onLine === false) return 0;
   const V = 'https://www.gstatic.com/firebasejs/10.14.1/';
   await chargerScript(V + 'firebase-app-compat.js'); await chargerScript(V + 'firebase-firestore-compat.js'); await chargerScript(V + 'firebase-auth-compat.js');
   if (!firebase.apps.length) firebase.initializeApp(CONFIG_MASCOTTO);
-  // le compte de Mascotto, déjà ouvert sur ce téléphone (même site), sert aussi ici
   try { await new Promise(ok=>{ const fin = firebase.auth().onAuthStateChanged(()=>{ fin(); ok(); }); setTimeout(ok, 4000); }); } catch(e){}
   const base = firebase.firestore().collection('scene_images');
-  const d = await base.doc('explorateur_robots').get(); if (!d.exists) return 0;
-  const tout = d.data() || {}; let connus = {}; try { connus = JSON.parse(localStorage.getItem(CLE_REFS_MASCOTTO) || '{}'); } catch(e){}
-  const cache = await caches.open(CACHE_MASCOTTO); let n = 0;
-  for (const [genre, liste, fichiers] of [['d', tout.decors || {}, FICHIERS_DECOR], ['p', tout.persos || {}, FICHIERS_PERSOS]]){
-    for (const [k, ref] of Object.entries(liste)){
-      if (fichiers[k] || !ref) continue;
-      if (connus[genre + ':' + k] === ref && await cache.match(cleGardee(genre, k))) continue;
-      try { const im = await base.doc(ref).get(); const src = im.exists && im.data().dataUrl; if (!src) continue;
-        if (genre === 'd') poserImageDecor(k, src); else poserPersoHD(k, src);
-        await garderImage(genre, k, src); connus[genre + ':' + k] = ref; n++;
-        try { localStorage.setItem(CLE_REFS_MASCOTTO, JSON.stringify(connus)); } catch(e){}
-      } catch(e){}
-    }
-  }
-  return n;
+  return synchroImages({ refs: async ()=>{ const d = await base.doc('explorateur_robots').get(); return d.exists ? d.data() || {} : {}; },
+    image: async (ref)=>{ const im = await base.doc(ref).get(); return im.exists ? im.data().dataUrl : ''; } });
 }
 const chargerRobotsHDAvecMascotto = chargerRobotsHD;
 chargerRobotsHD = async function(){
